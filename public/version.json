@@ -1,8 +1,8 @@
 {
-  "version": "4.2.1",
+  "version": "4.2.3",
   "downloadUrl": "/Jenga-Setup-Latest.exe",
   "windowsDownloadUrl": "/Jenga-Setup-Latest.exe",
   "macDownloadUrl": "/Jenga-Latest.dmg",
-  "releaseNotes": "Jenga POS v4.2.1: Permission fixes, branch bug fix, store/branch info updates, multi-store and multi-branch accessibility, offline sales, and automated desktop background updates.",
-  "releaseDate": "2026-11-05"
+  "releaseNotes": "Jenga POS v4.2.3: Customized product category per store, permission assigning fixes, inventory evaluation updates, and web update notifications.",
+  "releaseDate": "2026-11-07"
 }
