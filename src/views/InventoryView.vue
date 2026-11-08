@@ -292,12 +292,21 @@
 
                 <!-- Price -->
                 <td class="px-3.5 py-3 text-center font-mono select-all">
-                  <span 
-                    class="text-[14px] block font-extrabold"
-                    :class="p.stock === 0 ? 'text-outline' : 'text-primary'"
-                  >
-                    {{ formatCurrencyWithoutSymbol(p.price, currency) }}
-                  </span>
+                  <div class="inline-flex flex-col items-center">
+                    <span 
+                      class="text-[14px] block font-extrabold"
+                      :class="p.stock === 0 ? 'text-outline' : 'text-primary'"
+                    >
+                      {{ formatCurrencyWithoutSymbol(p.price, currency) }}
+                    </span>
+                    <span 
+                      v-if="p.hasBranchOverride"
+                      class="mt-0.5 inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                      :title="p.storeDefaultPrice ? `Store default: ${formatCurrencyWithoutSymbol(p.storeDefaultPrice, currency)}` : 'Branch override'"
+                    >
+                      Branch
+                    </span>
+                  </div>
                 </td>
 
                 <!-- Wholesale Price -->

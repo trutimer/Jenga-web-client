@@ -141,14 +141,6 @@
           {{ $t('auth.keepSessionActive') }}
         </button>
         <button 
-          type="button"
-          @click="handleLockScreen" 
-          class="flex-1 py-3 bg-surface-container-high hover:bg-surface-container-highest text-primary border border-primary/30 rounded-xl transition-all font-bold text-xs cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
-        >
-          <Lock class="w-3.5 h-3.5" />
-          <span>{{ $t('auth.lockScreen') }}</span>
-        </button>
-        <button 
           @click="confirmLogout" 
           class="flex-1 py-3 bg-error text-on-error hover:bg-opacity-95 rounded-xl transition-all font-bold text-xs cursor-pointer text-white border-0 shadow-md shadow-error/15"
         >

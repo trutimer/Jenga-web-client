@@ -30,6 +30,7 @@
               {{ profileTab === 'branch' ? ($t('settings.branchProfileTab') || 'Branch Profile') : ($t('settings.storeDetailsTab') || 'Store / Enterprise Details') }}
             </span>
             <span v-else-if="activeSection === 'maker-checker'">{{ $t('settings.makerCheckerConfig') }}</span>
+            <span v-else-if="activeSection === 'discounts'">{{ $t('settings.branchDiscounts') || 'Branch Promotional Discounts' }}</span>
             <span v-else-if="activeSection === 'hardware'">{{ $t('settings.hardwareBarcode') }}</span>
             <span v-else-if="activeSection === 'account'">{{ $t('settings.accountProfile') }}</span>
             <span v-else-if="activeSection === 'updates'">{{ $t('settings.appUpdates') }}</span>
@@ -39,6 +40,7 @@
               {{ profileTab === 'branch' ? ($t('settings.branchConfigSubtitle') || 'Configure storefront address, contact details, and location coordinates for this branch.') : ($t('settings.storeDetailsBannerDesc') || 'Configure legal business name, tax identification, base currency, and timezones.') }}
             </span>
             <span v-else-if="activeSection === 'maker-checker'">{{ $t('settings.makerCheckerDesc') }}</span>
+            <span v-else-if="activeSection === 'discounts'">Configure localized promotional discount campaigns and seasonal sales per branch.</span>
             <span v-else-if="activeSection === 'hardware'">{{ $t('settings.hardwareDesc') }}</span>
             <span v-else-if="activeSection === 'account'">{{ $t('settings.accountProfileDesc') }}</span>
             <span v-else-if="activeSection === 'updates'">{{ $t('settings.appUpdatesDesc') }}</span>
@@ -583,7 +585,29 @@
               </div>
 
               <!-- Policies Grid -->
-              <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div v-else class="space-y-4">
+                <!-- Branch Scope Picker -->
+                <div v-if="availableBranches.length > 0" class="p-3 bg-surface-container-low border border-outline-variant/60 rounded-xl flex items-center justify-between gap-3 flex-wrap">
+                  <div class="flex items-center gap-2">
+                    <Building2 class="w-4 h-4 text-primary" />
+                    <div>
+                      <span class="text-xs font-bold text-on-surface block">Policy Scope</span>
+                      <span class="text-[11px] text-on-surface-variant">Configure enterprise-wide defaults or branch-specific overrides</span>
+                    </div>
+                  </div>
+                  <select
+                    v-model="selectedPolicyBranchId"
+                    @change="onPolicyBranchChanged"
+                    class="bg-surface-container border border-outline-variant text-xs font-bold rounded-lg px-3 py-1.5 outline-none focus:border-primary text-on-surface cursor-pointer"
+                  >
+                    <option value="">🌐 Store Default (Applies to all branches)</option>
+                    <option v-for="b in availableBranches" :key="b.id" :value="b.id">
+                      🏪 {{ b.name }} (Branch-specific override)
+                    </option>
+                  </select>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div
                   v-for="policy in makerCheckerPolicies"
                   :key="policy.actionType"
@@ -605,6 +629,7 @@
                           <RefreshCw v-else-if="policy.actionType === 'SALE_REVERSAL'" class="w-5 h-5" />
                           <Coins v-else-if="policy.actionType === 'CREDIT_SALE'" class="w-5 h-5" />
                           <Landmark v-else-if="policy.actionType === 'EXPENSE_PAYOUT'" class="w-5 h-5" />
+                          <Percent v-else-if="policy.actionType === 'SALE_DISCOUNT'" class="w-5 h-5" />
                           <Sliders v-else class="w-5 h-5" />
                         </div>
                         <div>
@@ -633,6 +658,24 @@
 
                   <!-- Policy Config Fields -->
                   <div class="space-y-3 pt-3 border-t border-outline-variant/40 text-xs">
+                    <!-- Max Cashier Discount % (only for SALE_DISCOUNT) -->
+                    <div v-if="policy.actionType === 'SALE_DISCOUNT'" class="space-y-1">
+                      <div class="flex items-center justify-between">
+                        <label class="font-bold text-on-surface">Max Cashier Discount Limit (%)</label>
+                        <span class="text-[10px] font-mono text-on-surface-variant">Above this requires supervisor</span>
+                      </div>
+                      <div class="relative">
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.5"
+                          v-model.number="policy.maxCashierDiscountPercent"
+                          placeholder="5.00"
+                          class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-outline-variant focus:border-primary focus:ring-1 focus:ring-primary outline-none font-mono font-bold text-on-surface"
+                        />
+                      </div>
+                    </div>
                     <!-- Min Amount Threshold -->
                     <div class="space-y-1">
                       <div class="flex items-center justify-between">
@@ -709,6 +752,7 @@
                     </button>
                   </div>
                 </div>
+              </div>
               </div>
             </div>
 
@@ -909,6 +953,246 @@
 
           </div>
 
+          <!-- SECTION 3: BRANCH DISCOUNTS & PROMOTIONAL RULES -->
+          <div v-else-if="activeSection === 'discounts'" class="space-y-6">
+            <!-- Header Banner & Action Bar -->
+            <div class="p-4 bg-surface-container-low border border-outline-variant/60 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                  <Tag class="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 class="text-sm font-bold text-on-surface">Branch Promotional Campaigns</h4>
+                  <p class="text-xs text-on-surface-variant font-medium mt-0.5">
+                    Configure localized percentage or fixed-amount promotional discount rules for this branch.
+                  </p>
+                </div>
+              </div>
+
+              <!-- Branch Picker & Add Button -->
+              <div class="flex items-center gap-2 flex-wrap">
+                <select
+                  v-model="selectedDiscountBranchId"
+                  @change="loadBranchDiscounts(selectedDiscountBranchId)"
+                  class="bg-surface-container border border-outline-variant text-xs font-bold rounded-lg px-3 py-2 outline-none focus:border-primary text-on-surface cursor-pointer"
+                >
+                  <option v-for="b in availableBranches" :key="b.id" :value="b.id">
+                    🏪 {{ b.name }} {{ b.id === (vm.activeBranchId.value || currentBranchId) ? '(Active)' : '' }}
+                  </option>
+                </select>
+
+                <button
+                  type="button"
+                  @click="showCreatePromoModal = true"
+                  class="px-3.5 py-2 rounded-lg bg-primary text-on-primary font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs hover:bg-primary/90 transition-all border-0"
+                >
+                  <Plus class="w-4 h-4" />
+                  <span>Create Promotion</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Promotional Rules Table -->
+            <div class="border border-outline-variant/60 rounded-xl overflow-hidden bg-surface-container-lowest">
+              <div v-if="isLoadingDiscountRules" class="py-12 flex flex-col items-center justify-center gap-2">
+                <Loader2 class="w-7 h-7 animate-spin text-primary" />
+                <span class="text-xs text-on-surface-variant font-medium">Loading promotional rules...</span>
+              </div>
+
+              <table v-else class="w-full text-left text-xs">
+                <thead class="bg-surface-container font-mono text-[11px] text-on-surface-variant uppercase tracking-wider border-b border-outline-variant/60">
+                  <tr>
+                    <th class="py-2.5 px-3.5">Campaign Name</th>
+                    <th class="py-2.5 px-3.5">Discount Value</th>
+                    <th class="py-2.5 px-3.5">Scope</th>
+                    <th class="py-2.5 px-3.5">Min Order</th>
+                    <th class="py-2.5 px-3.5">Valid Dates</th>
+                    <th class="py-2.5 px-3.5">Status</th>
+                    <th class="py-2.5 px-3.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-outline-variant/40">
+                  <tr v-if="branchDiscountRules.length === 0">
+                    <td colspan="7" class="py-10 text-center text-on-surface-variant">
+                      <Tag class="w-8 h-8 mx-auto text-outline-variant mb-2" />
+                      <p class="font-medium text-xs">No active promotional discount rules found for this branch.</p>
+                      <button
+                        type="button"
+                        @click="showCreatePromoModal = true"
+                        class="mt-2 text-xs text-primary font-bold hover:underline cursor-pointer bg-transparent border-0"
+                      >
+                        + Create First Promotional Campaign
+                      </button>
+                    </td>
+                  </tr>
+
+                  <tr v-for="rule in branchDiscountRules" :key="rule.id" class="hover:bg-surface-container-low/50 transition-colors">
+                    <td class="py-3 px-3.5 font-bold text-on-surface">
+                      <div class="flex items-center gap-2">
+                        <Tag class="w-3.5 h-3.5 text-primary shrink-0" />
+                        <span>{{ rule.ruleName }}</span>
+                      </div>
+                    </td>
+                    <td class="py-3 px-3.5 font-mono font-black text-emerald-600">
+                      {{ rule.discountType === 'PERCENTAGE' ? `${rule.discountValue}% OFF` : `-${formatCurrency(rule.discountValue)}` }}
+                    </td>
+                    <td class="py-3 px-3.5">
+                      <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-surface-container text-on-surface-variant uppercase">
+                        {{ rule.scope }}
+                      </span>
+                    </td>
+                    <td class="py-3 px-3.5 font-mono text-on-surface-variant">
+                      {{ rule.minOrderAmount ? formatCurrency(rule.minOrderAmount) : 'None (All)' }}
+                    </td>
+                    <td class="py-3 px-3.5 text-on-surface-variant text-[11px] font-mono">
+                      {{ rule.startsAt ? new Date(rule.startsAt).toLocaleDateString() : 'Immediate' }} &rarr; {{ rule.endsAt ? new Date(rule.endsAt).toLocaleDateString() : 'Open-ended' }}
+                    </td>
+                    <td class="py-3 px-3.5">
+                      <span
+                        class="px-2 py-0.5 text-[10px] font-mono font-bold rounded-full uppercase"
+                        :class="rule.isActive ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20' : 'bg-surface-container text-on-surface-variant'"
+                      >
+                        {{ rule.isActive ? 'ACTIVE' : 'INACTIVE' }}
+                      </span>
+                    </td>
+                    <td class="py-3 px-3.5 text-right">
+                      <button
+                        v-if="rule.id"
+                        type="button"
+                        @click="handleDeletePromoRule(rule.id)"
+                        class="p-1.5 hover:bg-error-container/30 text-outline hover:text-error rounded-lg transition-colors cursor-pointer border-0 bg-transparent"
+                        title="Delete Rule"
+                      >
+                        <Trash2 class="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Create Promotional Rule Modal -->
+            <Modal
+              :is-open="showCreatePromoModal"
+              :on-close="() => { showCreatePromoModal = false; }"
+              title="Create Branch Promotional Campaign"
+            >
+              <form @submit.prevent="handleSavePromoRule" class="space-y-4 text-xs">
+                <div class="space-y-1">
+                  <label class="font-bold text-on-surface block uppercase tracking-wider text-[11px]">Campaign Name *</label>
+                  <input
+                    v-model="promoForm.ruleName"
+                    type="text"
+                    required
+                    placeholder="e.g. Ramadan 10% Discount, Weekend Sale"
+                    class="w-full bg-surface-container border border-outline-variant text-xs font-semibold rounded-lg px-3 py-2 outline-none focus:border-primary text-on-surface"
+                  />
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="space-y-1">
+                    <label class="font-bold text-on-surface block uppercase tracking-wider text-[11px]">Discount Type *</label>
+                    <select
+                      v-model="promoForm.discountType"
+                      class="w-full bg-surface-container border border-outline-variant text-xs font-semibold rounded-lg px-3 py-2 outline-none focus:border-primary text-on-surface cursor-pointer"
+                    >
+                      <option value="PERCENTAGE">Percentage (%)</option>
+                      <option value="FIXED_AMOUNT">Fixed Amount (TZS)</option>
+                    </select>
+                  </div>
+
+                  <div class="space-y-1">
+                    <label class="font-bold text-on-surface block uppercase tracking-wider text-[11px]">
+                      Value ({{ promoForm.discountType === 'PERCENTAGE' ? '%' : storeCurrency }}) *
+                    </label>
+                    <input
+                      v-model.number="promoForm.discountValue"
+                      type="number"
+                      step="any"
+                      min="0.1"
+                      required
+                      placeholder="e.g. 5 or 2000"
+                      class="w-full bg-surface-container border border-outline-variant text-xs font-mono font-bold rounded-lg px-3 py-2 outline-none focus:border-primary text-on-surface"
+                    />
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="space-y-1">
+                    <label class="font-bold text-on-surface block uppercase tracking-wider text-[11px]">Applicable Scope</label>
+                    <select
+                      v-model="promoForm.scope"
+                      class="w-full bg-surface-container border border-outline-variant text-xs font-semibold rounded-lg px-3 py-2 outline-none focus:border-primary text-on-surface cursor-pointer"
+                    >
+                      <option value="ALL_PRODUCTS">All Products (Entire Store)</option>
+                      <option value="CATEGORY">Specific Category</option>
+                      <option value="PRODUCT">Specific Product</option>
+                    </select>
+                  </div>
+
+                  <div class="space-y-1">
+                    <label class="font-bold text-on-surface block uppercase tracking-wider text-[11px]">Min Order Amount (0 = None)</label>
+                    <input
+                      v-model.number="promoForm.minOrderAmount"
+                      type="number"
+                      step="500"
+                      min="0"
+                      placeholder="0"
+                      class="w-full bg-surface-container border border-outline-variant text-xs font-mono font-bold rounded-lg px-3 py-2 outline-none focus:border-primary text-on-surface"
+                    />
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="space-y-1">
+                    <label class="font-bold text-on-surface block uppercase tracking-wider text-[11px]">Start Date (Optional)</label>
+                    <input
+                      v-model="promoForm.startsAt"
+                      type="date"
+                      class="w-full bg-surface-container border border-outline-variant text-xs font-mono rounded-lg px-3 py-2 outline-none focus:border-primary text-on-surface"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label class="font-bold text-on-surface block uppercase tracking-wider text-[11px]">End Date (Optional)</label>
+                    <input
+                      v-model="promoForm.endsAt"
+                      type="date"
+                      class="w-full bg-surface-container border border-outline-variant text-xs font-mono rounded-lg px-3 py-2 outline-none focus:border-primary text-on-surface"
+                    />
+                  </div>
+                </div>
+
+                <label class="flex items-center gap-2 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    v-model="promoForm.isActive"
+                    class="rounded border-outline-variant text-primary focus:ring-primary/30"
+                  />
+                  <span class="font-bold text-on-surface">Activate this promotion immediately</span>
+                </label>
+
+                <div class="pt-4 border-t border-outline-variant/60 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    @click="showCreatePromoModal = false"
+                    class="px-4 py-2 bg-surface-container hover:bg-surface-container-high text-on-surface-variant font-bold text-xs rounded-lg cursor-pointer border border-outline-variant/60"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    :disabled="isSavingPromoRule"
+                    class="px-5 py-2 bg-primary text-on-primary font-bold text-xs rounded-lg hover:bg-primary/90 flex items-center gap-1.5 cursor-pointer shadow-xs border-0"
+                  >
+                    <Loader2 v-if="isSavingPromoRule" class="w-3.5 h-3.5 animate-spin" />
+                    <Save v-else class="w-3.5 h-3.5" />
+                    <span>Create Campaign</span>
+                  </button>
+                </div>
+              </form>
+            </Modal>
+          </div>
+
           <!-- SECTION 4: HARDWARE & BARCODE SCANNER -->
           <div v-else-if="activeSection === 'hardware'" class="space-y-6">
             <!-- Hardware scanner overview card -->
@@ -1090,6 +1374,19 @@
               >
                 <ShieldCheck class="w-4 h-4" />
                 <span>Two-Factor Auth (2FA)</span>
+              </button>
+
+              <button
+                v-if="isManagerOrAdmin"
+                type="button"
+                @click="accountSubView = 'pin'"
+                class="px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border-0"
+                :class="accountSubView === 'pin' 
+                  ? 'bg-primary text-on-primary shadow-xs' 
+                  : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container hover:text-on-surface'"
+              >
+                <KeyRound class="w-4 h-4" />
+                <span>Supervisor PIN</span>
               </button>
             </div>
 
@@ -1282,6 +1579,37 @@
                       <span>Test Alert</span>
                     </button>
                   </div>
+                </div>
+
+                <!-- Supervisor POS PIN Card -->
+                <div v-if="isManagerOrAdmin" class="p-5 bg-surface-container-low border border-outline-variant rounded-xl flex flex-col justify-between space-y-4 hover:border-primary/50 transition-colors">
+                  <div class="space-y-2">
+                    <div class="flex items-center justify-between">
+                      <div class="flex items-center gap-2 text-on-surface">
+                        <div class="w-8 h-8 rounded-lg bg-primary-container/30 text-primary flex items-center justify-center">
+                          <KeyRound class="w-4 h-4" />
+                        </div>
+                        <h5 class="text-sm font-bold">Supervisor PIN</h5>
+                      </div>
+                      <span 
+                        class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold"
+                        :class="hasSupervisorPin ? 'bg-emerald-500/20 text-emerald-700 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-700 border border-amber-500/30'"
+                      >
+                        {{ hasSupervisorPin ? 'CONFIGURED' : 'NOT SET' }}
+                      </span>
+                    </div>
+                    <p class="text-xs text-on-surface-variant font-medium leading-relaxed">
+                      4-digit PIN for rapid in-person checkout discount approvals and supervisor overrides on till terminals.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    @click="accountSubView = 'pin'"
+                    class="px-4 py-2.5 bg-primary text-on-primary text-xs font-bold rounded-lg hover:bg-primary/90 transition-all flex items-center gap-1.5 cursor-pointer self-start shadow-xs border-0"
+                  >
+                    <span>{{ hasSupervisorPin ? 'Change PIN' : 'Set 4-Digit PIN' }}</span>
+                    <ArrowRight class="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             </div>
@@ -1790,51 +2118,164 @@
                   </button>
                 </div>
               </div>
+
+              <!-- Disable 2FA Modal -->
+              <Modal 
+                :isOpen="showDisable2FaModal" 
+                title="Disable Two-Factor Authentication" 
+                :onClose="() => showDisable2FaModal = false"
+                maxWidth="max-w-md"
+              >
+                <div class="space-y-4">
+                  <p class="text-xs text-error font-medium leading-relaxed">
+                    Warning: Disabling 2FA leaves your store account protected by password only.
+                  </p>
+                  <div class="space-y-1.5">
+                    <label class="text-xs font-mono font-bold uppercase text-on-surface-variant">Confirm Password</label>
+                    <input 
+                      v-model="disable2FaPassword"
+                      type="password"
+                      placeholder="Enter your account password"
+                      class="w-full bg-surface-container border border-outline-variant rounded-lg p-2.5 text-sm text-on-surface outline-none focus:border-error font-mono"
+                    />
+                  </div>
+                  <div v-if="disable2FaError" class="p-2 bg-error-container text-on-error-container rounded-lg text-xs font-semibold">
+                    {{ disable2FaError }}
+                  </div>
+                </div>
+                <template #footer>
+                  <button 
+                    type="button" 
+                    @click="showDisable2FaModal = false" 
+                    class="flex-1 py-2.5 text-xs font-bold text-on-surface-variant hover:bg-surface-container rounded-lg border border-outline-variant bg-transparent cursor-pointer"
+                  >
+                    {{ $t('common.cancel') }}
+                  </button>
+                  <button 
+                    type="button" 
+                    @click="disable2Fa" 
+                    :disabled="isDisabling2FA || !disable2FaPassword"
+                    class="flex-1 py-2.5 bg-error text-white font-bold text-xs rounded-lg hover:bg-error/90 cursor-pointer border-0 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Loader2 v-if="isDisabling2FA" class="w-4 h-4 animate-spin" />
+                    <span>Disable 2FA</span>
+                  </button>
+                </template>
+              </Modal>
             </div>
 
-            <!-- Disable 2FA Modal -->
-            <Modal 
-              :isOpen="showDisable2FaModal" 
-              title="Disable Two-Factor Authentication" 
-              :onClose="() => showDisable2FaModal = false"
-              maxWidth="max-w-md"
-            >
-              <div class="space-y-4">
-                <p class="text-xs text-error font-medium leading-relaxed">
-                  Warning: Disabling 2FA leaves your store account protected by password only.
-                </p>
-                <div class="space-y-1.5">
-                  <label class="text-xs font-mono font-bold uppercase text-on-surface-variant">Confirm Password</label>
-                  <input 
-                    v-model="disable2FaPassword"
-                    type="password"
-                    placeholder="Enter your account password"
-                    class="w-full bg-surface-container border border-outline-variant rounded-lg p-2.5 text-sm text-on-surface outline-none focus:border-error font-mono"
-                  />
+            <!-- SUBVIEW 5: SUPERVISOR PIN CONFIGURATION -->
+            <div v-else-if="accountSubView === 'pin'" class="space-y-6 animate-fade-in">
+              <div class="flex items-center justify-between pb-3 border-b border-outline-variant/60">
+                <div class="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    @click="accountSubView = 'overview'"
+                    class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant transition-colors cursor-pointer border-0"
+                    title="Back to Overview"
+                  >
+                    <ArrowLeft class="w-4 h-4" />
+                  </button>
+                  <div>
+                    <h4 class="text-sm font-bold text-on-surface">Supervisor POS Authorization PIN</h4>
+                    <p class="text-xs text-on-surface-variant">Set or update your 4-digit PIN for quick till overrides and checkout discount authorizations</p>
+                  </div>
                 </div>
-                <div v-if="disable2FaError" class="p-2 bg-error-container text-on-error-container rounded-lg text-xs font-semibold">
-                  {{ disable2FaError }}
-                </div>
+                <button
+                  type="button"
+                  @click="accountSubView = 'overview'"
+                  class="text-xs text-on-surface-variant hover:text-primary font-semibold flex items-center gap-1 cursor-pointer bg-transparent border-0"
+                >
+                  <span>{{ $t('common.cancel') }}</span>
+                </button>
               </div>
-              <template #footer>
-                <button 
-                  type="button" 
-                  @click="showDisable2FaModal = false" 
-                  class="flex-1 py-2.5 text-xs font-bold text-on-surface-variant hover:bg-surface-container rounded-lg border border-outline-variant bg-transparent cursor-pointer"
-                >
-                  {{ $t('common.cancel') }}
-                </button>
-                <button 
-                  type="button" 
-                  @click="disable2Fa" 
-                  :disabled="isDisabling2FA || !disable2FaPassword"
-                  class="flex-1 py-2.5 bg-error text-white font-bold text-xs rounded-lg hover:bg-error/90 cursor-pointer border-0 flex items-center justify-center gap-1.5 disabled:opacity-50"
-                >
-                  <Loader2 v-if="isDisabling2FA" class="w-4 h-4 animate-spin" />
-                  <span>Disable 2FA</span>
-                </button>
-              </template>
-            </Modal>
+
+              <div class="max-w-md space-y-6">
+                <!-- Info Banner -->
+                <div class="p-4 rounded-xl bg-surface-container-low border border-outline-variant/60 flex items-start gap-3">
+                  <div class="w-8 h-8 rounded-lg bg-primary-container/30 text-primary flex items-center justify-center shrink-0">
+                    <KeyRound class="w-4 h-4" />
+                  </div>
+                  <div class="text-xs text-on-surface-variant leading-relaxed">
+                    <span class="font-bold text-on-surface block">Fast Touchscreen Clearance</span>
+                    When cashiers give discounts exceeding their allowed percentage limit, they can prompt for your 4-digit supervisor PIN right at the till counter for instant approval.
+                  </div>
+                </div>
+
+                <!-- PIN Form -->
+                <form @submit.prevent="saveSupervisorPin" class="space-y-4">
+                  <div class="space-y-1.5">
+                    <label class="block text-xs font-mono font-bold uppercase tracking-wider text-on-surface-variant">
+                      New 4-Digit PIN <span class="text-error">*</span>
+                    </label>
+                    <div class="relative flex items-center">
+                      <KeyRound class="w-4 h-4 text-on-surface-variant absolute left-3.5 pointer-events-none" />
+                      <input 
+                        v-model="pinForm.pin"
+                        @input="pinErrors.pin = undefined"
+                        type="password"
+                        maxlength="4"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
+                        required
+                        placeholder="••••"
+                        class="w-full bg-surface-container border text-lg font-mono tracking-widest font-black rounded-lg pl-10 pr-3.5 py-2.5 outline-none focus:border-primary text-on-surface"
+                        :class="pinErrors.pin ? 'border-error text-error bg-error-container/10' : 'border-outline-variant'"
+                      />
+                    </div>
+                    <p v-if="pinErrors.pin" class="text-xs font-semibold text-error mt-1 flex items-center gap-1">
+                      <AlertCircle class="w-3.5 h-3.5 shrink-0" />
+                      <span>{{ pinErrors.pin }}</span>
+                    </p>
+                  </div>
+
+                  <div class="space-y-1.5">
+                    <label class="block text-xs font-mono font-bold uppercase tracking-wider text-on-surface-variant">
+                      Confirm 4-Digit PIN <span class="text-error">*</span>
+                    </label>
+                    <div class="relative flex items-center">
+                      <KeyRound class="w-4 h-4 text-on-surface-variant absolute left-3.5 pointer-events-none" />
+                      <input 
+                        v-model="pinForm.confirmPin"
+                        @input="pinErrors.confirmPin = undefined"
+                        type="password"
+                        maxlength="4"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
+                        required
+                        placeholder="••••"
+                        class="w-full bg-surface-container border text-lg font-mono tracking-widest font-black rounded-lg pl-10 pr-3.5 py-2.5 outline-none focus:border-primary text-on-surface"
+                        :class="pinErrors.confirmPin ? 'border-error text-error bg-error-container/10' : 'border-outline-variant'"
+                      />
+                    </div>
+                    <p v-if="pinErrors.confirmPin" class="text-xs font-semibold text-error mt-1 flex items-center gap-1">
+                      <AlertCircle class="w-3.5 h-3.5 shrink-0" />
+                      <span>{{ pinErrors.confirmPin }}</span>
+                    </p>
+                  </div>
+
+                  <div class="pt-4 flex items-center gap-3">
+                    <button 
+                      type="submit"
+                      :disabled="isSavingPin || !pinForm.pin || pinForm.pin.length !== 4"
+                      class="px-5 py-2.5 bg-primary text-on-primary font-bold text-xs rounded-lg hover:bg-primary/90 transition-all flex items-center gap-2 cursor-pointer shadow-xs disabled:opacity-50 border-0"
+                    >
+                      <Loader2 v-if="isSavingPin" class="w-4 h-4 animate-spin" />
+                      <Save v-else class="w-4 h-4" />
+                      <span>{{ isSavingPin ? $t('common.loading') : (hasSupervisorPin ? 'Update PIN' : 'Save PIN') }}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      @click="accountSubView = 'overview'"
+                      class="px-4 py-2.5 bg-surface-container hover:bg-surface-container-high text-on-surface-variant font-bold text-xs rounded-lg transition-all cursor-pointer border border-outline-variant/60"
+                    >
+                      {{ $t('common.cancel') }}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
 
           </div>
 
@@ -1945,7 +2386,7 @@
           </div>
 
           <!-- Form actions footer -->
-          <div v-if="activeSection !== 'hardware' && activeSection !== 'account' && activeSection !== 'updates' && activeSection !== 'maker-checker'" class="flex justify-end gap-3.5 pt-6 border-t border-outline-variant mt-2">
+          <div v-if="activeSection !== 'hardware' && activeSection !== 'account' && activeSection !== 'updates' && activeSection !== 'maker-checker' && activeSection !== 'discounts'" class="flex justify-end gap-3.5 pt-6 border-t border-outline-variant mt-2">
             <button 
               type="button"
               @click="handleSave"
@@ -2022,13 +2463,18 @@ import {
   ExternalLink,
   X,
   Bell,
-  BellRing
+  BellRing,
+  Tag,
+  Percent,
+  Plus,
+  Trash2
 } from 'lucide-vue-next';
 import { makerCheckerService } from '../services/makerCheckerService';
+import { branchPricingService } from '../services/branchPricingService';
 import { desktopNotificationService } from '../services/desktopNotificationService';
 import { isElectron } from '../services/offlineSalesService';
 import { useNotificationViewModel } from '../viewmodels/useNotificationViewModel';
-import type { StoreApprovalPolicy, MakerCheckerRequest, MakerCheckerAction, UserRole, StoreBranchResponse } from '../models/types';
+import type { StoreApprovalPolicy, MakerCheckerRequest, MakerCheckerAction, UserRole, StoreBranchResponse, BranchDiscountRule } from '../models/types';
 
 const router = useRouter();
 const route = useRoute();
@@ -2037,7 +2483,7 @@ const vm = useAppViewModel();
 const { userRole, userId, activeBranchId, activeBranchName } = vm;
 
 const isElectronApp = ref(typeof window !== 'undefined' && (window as any).ipcRenderer !== undefined);
-const activeSection = ref<'profile' | 'maker-checker' | 'hardware' | 'account' | 'updates'>('profile');
+const activeSection = ref<'profile' | 'maker-checker' | 'discounts' | 'hardware' | 'account' | 'updates'>('profile');
 const makerCheckerTab = ref<'policies' | 'pending'>('policies');
 const profileTab = ref<'branch' | 'store'>('branch');
 const appVersion = ref(typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.6.0');
@@ -2051,7 +2497,7 @@ const canAccessMakerChecker = computed(() => canViewMakerChecker.value || canApp
 
 const syncSectionFromRoute = () => {
   const sec = route.query.section as string;
-  if (sec && ['profile', 'maker-checker', 'hardware', 'account', 'updates'].includes(sec)) {
+  if (sec && ['profile', 'maker-checker', 'discounts', 'hardware', 'account', 'updates'].includes(sec)) {
     if (sec === 'maker-checker' && !canAccessMakerChecker.value) {
       activeSection.value = 'profile';
     } else {
@@ -2165,7 +2611,7 @@ const restartAndInstallFromSettings = async () => {
   }
 };
 
-const accountSubView = ref<'overview' | 'identity' | 'password' | 'two-factor'>('overview');
+const accountSubView = ref<'overview' | 'identity' | 'password' | 'two-factor' | 'pin'>('overview');
 
 // 2FA Reactive States
 const twoFactorEnabled = ref(false);
@@ -2266,6 +2712,7 @@ const fetchUserProfile = async () => {
       formInfo.value.email = userObj.email || '';
       twoFactorEnabled.value = !!userObj.twoFactorEnabled;
       twoFactorRemindAt.value = userObj.twoFactorRemindAt || null;
+      hasSupervisorPin.value = !!userObj.hasSupervisorPin;
     }
   } catch (err) {
     console.warn('Could not fetch user profile in settings, using session values:', err);
@@ -2706,7 +3153,8 @@ const ALL_MAKER_CHECKER_ACTIONS: MakerCheckerAction[] = [
   'SALE_REVERSAL',
   'CREDIT_SALE',
   'EXPENSE_PAYOUT',
-  'STOCK_ADJUSTMENT'
+  'STOCK_ADJUSTMENT',
+  'SALE_DISCOUNT'
 ];
 
 const makerCheckerPolicies = ref<StoreApprovalPolicy[]>([]);
@@ -2714,6 +3162,7 @@ const pendingApprovals = ref<MakerCheckerRequest[]>([]);
 const isLoadingPolicies = ref(false);
 const isLoadingPending = ref(false);
 const savingPolicyAction = ref<string | null>(null);
+const selectedPolicyBranchId = ref<string>('');
 
 // Decision modal state
 const showDecisionModal = ref(false);
@@ -2730,6 +3179,7 @@ const getActionLabel = (action: MakerCheckerAction): string => {
     case 'CREDIT_SALE': return t('settings.actionCreditSale');
     case 'EXPENSE_PAYOUT': return t('settings.actionExpensePayout');
     case 'STOCK_ADJUSTMENT': return t('settings.actionStockAdjustment');
+    case 'SALE_DISCOUNT': return 'Checkout Discounts & Overrides';
     default: return action;
   }
 };
@@ -2742,6 +3192,7 @@ const getActionDesc = (action: MakerCheckerAction): string => {
     case 'CREDIT_SALE': return t('settings.actionCreditSaleDesc');
     case 'EXPENSE_PAYOUT': return t('settings.actionExpensePayoutDesc');
     case 'STOCK_ADJUSTMENT': return t('settings.actionStockAdjustmentDesc');
+    case 'SALE_DISCOUNT': return 'Require dual-authorization when cashier discounts exceed allowed limit or price is below purchase cost.';
     default: return '';
   }
 };
@@ -2766,11 +3217,15 @@ const formatDateTime = (dateStr?: string): string => {
   }
 };
 
-const fetchMakerCheckerPolicies = async () => {
+const onPolicyBranchChanged = async () => {
+  await fetchMakerCheckerPolicies(selectedPolicyBranchId.value || undefined);
+};
+
+const fetchMakerCheckerPolicies = async (branchId?: string) => {
   if (!canManagePolicies.value && !canViewMakerChecker.value) return;
   isLoadingPolicies.value = true;
   try {
-    const list = await makerCheckerService.getPolicies();
+    const list = await makerCheckerService.getPolicies(branchId || selectedPolicyBranchId.value || undefined);
     console.log('[MakerChecker] Successfully fetched policies from DB:', list);
     const policyMap = new Map<MakerCheckerAction, StoreApprovalPolicy>();
     (list || []).forEach(p => {
@@ -2780,6 +3235,8 @@ const fetchMakerCheckerPolicies = async () => {
       policyMap.set(p.actionType, {
         ...p,
         isEnabled,
+        minAmountThreshold: Number(p.minAmountThreshold) || 0,
+        maxCashierDiscountPercent: p.maxCashierDiscountPercent != null ? Number(p.maxCashierDiscountPercent) : (p.actionType === 'SALE_DISCOUNT' ? 5 : null),
         enforceDistinctChecker: enforceDistinct,
         allowOwnerSelfApproval: allowOwner
       });
@@ -2794,6 +3251,7 @@ const fetchMakerCheckerPolicies = async () => {
         actionType: action,
         isEnabled: false,
         minAmountThreshold: 0,
+        maxCashierDiscountPercent: action === 'SALE_DISCOUNT' ? 5 : null,
         allowedCheckerRole: 'ADMIN' as UserRole,
         enforceDistinctChecker: true,
         allowOwnerSelfApproval: false
@@ -2831,17 +3289,157 @@ const handleSavePolicy = async (policy: StoreApprovalPolicy) => {
       isEnabled: policy.isEnabled,
       enabled: policy.isEnabled,
       minAmountThreshold: Number(policy.minAmountThreshold) || 0,
+      maxCashierDiscountPercent: policy.maxCashierDiscountPercent != null ? Number(policy.maxCashierDiscountPercent) : null,
       allowedCheckerRole: policy.allowedCheckerRole,
       enforceDistinctChecker: policy.enforceDistinctChecker,
-      allowOwnerSelfApproval: policy.allowOwnerSelfApproval
+      allowOwnerSelfApproval: policy.allowOwnerSelfApproval,
+      storeBranchId: selectedPolicyBranchId.value || undefined
     };
     await makerCheckerService.updatePolicy(policy.actionType, payload as any);
-    await fetchMakerCheckerPolicies();
+    await fetchMakerCheckerPolicies(selectedPolicyBranchId.value || undefined);
     showToast(t('settings.policyUpdateSuccess', { action: getActionLabel(policy.actionType) }), 'success');
   } catch (err: any) {
     showToast(err.message || t('settings.policyUpdateFailed'), 'error');
   } finally {
     savingPolicyAction.value = null;
+  }
+};
+
+// ==========================================
+// SUPERVISOR PIN STATE & MANAGEMENT
+// ==========================================
+const hasSupervisorPin = ref(false);
+const isSavingPin = ref(false);
+const pinForm = ref({
+  pin: '',
+  confirmPin: ''
+});
+const pinErrors = ref<{ pin?: string; confirmPin?: string }>({});
+
+const isManagerOrAdmin = computed(() => {
+  const role = userRole.value || localStorage.getItem('cashierRole') || '';
+  return ['MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(role);
+});
+
+const saveSupervisorPin = async () => {
+  pinErrors.value = {};
+  if (!pinForm.value.pin) {
+    pinErrors.value.pin = 'PIN is required';
+    return;
+  }
+  if (!/^\d{4}$/.test(pinForm.value.pin)) {
+    pinErrors.value.pin = 'PIN must be exactly 4 digits (0-9)';
+    return;
+  }
+  if (pinForm.value.pin !== pinForm.value.confirmPin) {
+    pinErrors.value.confirmPin = 'PINs do not match';
+    return;
+  }
+
+  const id = userId.value || localStorage.getItem('userId');
+  if (!id) {
+    showToast('User session ID not found.', 'error');
+    return;
+  }
+
+  isSavingPin.value = true;
+  try {
+    await api.put(`/api/users/${id}/supervisor-pin`, { pin: pinForm.value.pin });
+    showToast('Supervisor PIN configured successfully!', 'success');
+    hasSupervisorPin.value = true;
+    pinForm.value.pin = '';
+    pinForm.value.confirmPin = '';
+    accountSubView.value = 'overview';
+  } catch (err: any) {
+    showToast('Failed to save supervisor PIN: ' + (err.message || 'Server error'), 'error');
+  } finally {
+    isSavingPin.value = false;
+  }
+};
+
+// ==========================================
+// BRANCH PROMOTIONAL RULES STATE
+// ==========================================
+const branchDiscountRules = ref<BranchDiscountRule[]>([]);
+const isLoadingDiscountRules = ref(false);
+const selectedDiscountBranchId = ref<string>('');
+const showCreatePromoModal = ref(false);
+const isSavingPromoRule = ref(false);
+
+const promoForm = ref({
+  ruleName: '',
+  discountType: 'PERCENTAGE' as 'PERCENTAGE' | 'FIXED_AMOUNT',
+  discountValue: 5,
+  scope: 'ALL_PRODUCTS' as 'ALL_PRODUCTS' | 'CATEGORY' | 'PRODUCT',
+  minOrderAmount: 0,
+  startsAt: '',
+  endsAt: '',
+  isActive: true
+});
+
+const loadBranchDiscounts = async (branchId?: string) => {
+  const bId = branchId || selectedDiscountBranchId.value || activeBranchId?.value || localStorage.getItem('branchId');
+  if (!bId) return;
+  selectedDiscountBranchId.value = bId;
+  isLoadingDiscountRules.value = true;
+  try {
+    branchDiscountRules.value = await branchPricingService.getBranchDiscountRules(bId);
+  } catch (err: any) {
+    console.error('Failed to load branch discount rules:', err);
+  } finally {
+    isLoadingDiscountRules.value = false;
+  }
+};
+
+const handleSavePromoRule = async () => {
+  if (!promoForm.value.ruleName.trim()) {
+    showToast('Promotion name is required', 'error');
+    return;
+  }
+  if (!selectedDiscountBranchId.value) {
+    showToast('Please select a branch first', 'error');
+    return;
+  }
+  isSavingPromoRule.value = true;
+  try {
+    await branchPricingService.createBranchDiscountRule({
+      storeBranchId: selectedDiscountBranchId.value,
+      ruleName: promoForm.value.ruleName,
+      discountType: promoForm.value.discountType,
+      discountValue: Number(promoForm.value.discountValue) || 0,
+      scope: promoForm.value.scope,
+      minOrderAmount: Number(promoForm.value.minOrderAmount) || undefined,
+      startsAt: promoForm.value.startsAt ? new Date(promoForm.value.startsAt).toISOString() : undefined,
+      endsAt: promoForm.value.endsAt ? new Date(promoForm.value.endsAt).toISOString() : undefined,
+      isActive: promoForm.value.isActive
+    });
+    showToast('Promotional rule created successfully!', 'success');
+    showCreatePromoModal.value = false;
+    promoForm.value = {
+      ruleName: '',
+      discountType: 'PERCENTAGE',
+      discountValue: 5,
+      scope: 'ALL_PRODUCTS',
+      minOrderAmount: 0,
+      startsAt: '',
+      endsAt: '',
+      isActive: true
+    };
+    await loadBranchDiscounts();
+  } catch (err: any) {
+    showToast('Failed to create promotional rule: ' + (err.message || 'Server error'), 'error');
+  } finally {
+    isSavingPromoRule.value = false;
+  }
+};
+
+const handleDeletePromoRule = async (id: string) => {
+  try {
+    await branchPricingService.deleteBranchDiscountRule(id);
+    showToast('Promotional rule removed', 'success');
+    await loadBranchDiscounts();
+  } catch (err: any) {
+    showToast('Failed to delete promotional rule: ' + (err.message || 'Server error'), 'error');
   }
 };
 
@@ -2912,6 +3510,9 @@ const loadDataForCurrentSection = async (force = false) => {
       break;
     case 'maker-checker':
       await loadMakerCheckerData(force);
+      break;
+    case 'discounts':
+      await loadBranchDiscounts();
       break;
     case 'hardware':
     case 'updates':
@@ -3039,7 +3640,7 @@ const handleSaveStore = async () => {
 
 const handleSave = async () => {
   try {
-    if (activeSection.value === 'maker-checker') {
+    if (activeSection.value === 'maker-checker' || activeSection.value === 'discounts') {
       return;
     }
     if (profileTab.value === 'branch') {

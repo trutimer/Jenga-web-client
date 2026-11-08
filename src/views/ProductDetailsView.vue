@@ -396,6 +396,75 @@
               </span>
             </div>
 
+            <!-- Active Promotional Discount Banner -->
+            <div 
+              v-if="product.hasPredefinedDiscount && product.discountValue && product.discountValue > 0"
+              class="p-3.5 mb-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col gap-2"
+            >
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="p-1 rounded-md bg-amber-500/20 text-amber-700 dark:text-amber-300 shrink-0">
+                    <Tag class="w-3.5 h-3.5" />
+                  </span>
+                  <div class="truncate">
+                    <span class="text-xs font-black text-amber-800 dark:text-amber-200">
+                      {{ product.discountRuleName || 'Promotional Discount' }}
+                    </span>
+                    <span class="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] font-black font-mono bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                      -{{ product.discountType === 'FIXED' || (product.discountType as any) === 'FIXED_AMOUNT' ? formatCurrency(product.discountValue || 0, currency) : `${product.discountValue}%` }}
+                    </span>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    @click="openProductDiscountModal()"
+                    class="px-2 py-1 rounded-lg text-[10px] font-bold bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant/50 cursor-pointer transition-colors"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    @click="handleRemoveProductDiscount()"
+                    class="px-2 py-1 rounded-lg text-[10px] font-bold bg-error/10 hover:bg-error/20 text-error border border-error/20 cursor-pointer transition-colors"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+
+              <!-- Promo Net Price & Margin -->
+              <div class="flex items-center justify-between pt-2 border-t border-amber-500/20 text-xs font-mono">
+                <div>
+                  <span class="text-[10px] text-amber-700 dark:text-amber-300 uppercase tracking-wider block font-sans">Promo POS Price</span>
+                  <span class="font-black text-emerald-600 text-sm">
+                    {{ formatCurrency(promotionalPrice, currency) }}
+                  </span>
+                  <span class="text-[10px] text-outline line-through ml-1.5">
+                    {{ formatCurrency(product.price, currency) }}
+                  </span>
+                </div>
+                <div class="text-right">
+                  <span class="text-[10px] text-amber-700 dark:text-amber-300 uppercase tracking-wider block font-sans">Promo Margin</span>
+                  <span class="font-bold" :class="promotionalMarginPct >= 20 ? 'text-emerald-600' : 'text-amber-600'">
+                    {{ promotionalMarginPct.toFixed(1) }}%
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Set Product Discount Prompt Button if None Active -->
+            <div v-else class="mb-4">
+              <button
+                type="button"
+                @click="openProductDiscountModal()"
+                class="w-full py-2.5 px-3 rounded-xl border border-dashed border-primary/40 hover:border-primary bg-primary/5 hover:bg-primary/10 text-primary font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <Tag class="w-3.5 h-3.5" />
+                <span>+ Set Product Discount</span>
+              </button>
+            </div>
+
             <!-- Unit Gross Profit & Margins Breakdown -->
             <div class="space-y-2.5 text-xs pt-1">
               <div class="flex items-center justify-between">
@@ -601,6 +670,18 @@
             <span>{{ $t('productDetail.tabPurchases') }}</span>
             <span class="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold" :class="activeTab === 'purchases' ? 'bg-primary/10 text-primary' : 'bg-surface-container text-on-surface-variant'">
               {{ productPurchases.length }}
+            </span>
+          </button>
+
+          <button 
+            @click="activeTab = 'pricing'"
+            class="px-4 py-3 text-xs sm:text-sm font-bold border-b-2 transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap"
+            :class="activeTab === 'pricing' ? 'border-primary text-primary bg-surface-container-lowest rounded-t-xl shadow-xs' : 'border-transparent text-on-surface-variant hover:text-on-surface'"
+          >
+            <Tag class="w-4 h-4" />
+            <span>Branch Prices & Discounts</span>
+            <span class="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold" :class="activeTab === 'pricing' ? 'bg-primary/10 text-primary' : 'bg-surface-container text-on-surface-variant'">
+              {{ branchPricingRows.length }}
             </span>
           </button>
         </div>
@@ -921,6 +1002,141 @@
             </div>
           </div>
 
+          <!-- TAB 4: MULTI-BRANCH PRICING & DISCOUNTS -->
+          <div v-else-if="activeTab === 'pricing'" class="space-y-4">
+            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div>
+                <h4 class="text-sm font-bold text-on-surface">Multi-Branch Pricing & Promotional Rules</h4>
+                <p class="text-xs text-on-surface-variant mt-0.5">
+                  Manage branch-specific selling prices and promotional discounts across all stores.
+                </p>
+              </div>
+              <button
+                type="button"
+                @click="openProductDiscountModal()"
+                class="px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-bold flex items-center gap-2 shadow-xs hover:opacity-95 cursor-pointer border-0"
+              >
+                <Tag class="w-3.5 h-3.5" />
+                <span>+ Set Product Discount</span>
+              </button>
+            </div>
+
+            <div class="border border-outline-variant/80 rounded-xl overflow-hidden shadow-xs">
+              <div class="overflow-x-auto w-full">
+                <table class="w-full text-left border-collapse text-[13px]">
+                  <thead class="bg-surface-container-low border-b border-outline-variant text-on-surface-variant font-mono text-[11px] uppercase">
+                    <tr>
+                      <th class="px-4 py-3 font-bold">Branch</th>
+                      <th class="px-4 py-3 text-right font-bold">Retail Price</th>
+                      <th class="px-4 py-3 text-right font-bold">Wholesale Price</th>
+                      <th class="px-4 py-3 text-center font-bold">Preset Discount</th>
+                      <th class="px-4 py-3 text-right font-bold">Net POS Price</th>
+                      <th class="px-4 py-3 text-right font-bold">Margin</th>
+                      <th class="px-4 py-3 text-right font-bold">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-outline-variant/40 font-sans">
+                    <tr 
+                      v-for="bRow in branchPricingRows" 
+                      :key="bRow.branchId"
+                      class="hover:bg-surface-container-low/70 transition-colors"
+                    >
+                      <!-- Branch Name & Status Badge -->
+                      <td class="px-4 py-3 whitespace-nowrap">
+                        <div class="flex items-center gap-2">
+                          <span class="font-bold text-on-surface text-xs">{{ bRow.branchName }}</span>
+                          <span 
+                            v-if="bRow.isCurrentBranch" 
+                            class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary border border-primary/20"
+                          >
+                            Active Branch
+                          </span>
+                        </div>
+                        <span class="text-[10px] text-outline font-mono">{{ bRow.branchCode || '' }}</span>
+                      </td>
+
+                      <!-- Retail Price -->
+                      <td class="px-4 py-3 text-right font-mono text-xs whitespace-nowrap">
+                        <div class="flex items-center justify-end gap-1.5">
+                          <span 
+                            v-if="bRow.hasOverride" 
+                            class="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20"
+                            title="Custom branch price override active"
+                          >
+                            Custom
+                          </span>
+                          <span class="font-bold text-on-surface">
+                            {{ formatCurrency(bRow.retailPrice, currency) }}
+                          </span>
+                        </div>
+                      </td>
+
+                      <!-- Wholesale Price -->
+                      <td class="px-4 py-3 text-right font-mono text-xs text-on-surface whitespace-nowrap">
+                        {{ bRow.wholesalePrice ? formatCurrency(bRow.wholesalePrice, currency) : '-' }}
+                      </td>
+
+                      <!-- Preset Discount -->
+                      <td class="px-4 py-3 text-center whitespace-nowrap">
+                        <span 
+                          v-if="bRow.hasDiscount"
+                          class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
+                          :title="bRow.discountRuleName || 'Promotional Discount'"
+                        >
+                          <Tag class="w-3 h-3" />
+                          <span>-{{ bRow.discountType === 'FIXED' || (bRow.discountType as any) === 'FIXED_AMOUNT' ? formatCurrency(bRow.discountValue || 0, currency) : `${bRow.discountValue}%` }}</span>
+                        </span>
+                        <span v-else class="text-xs text-outline font-medium">None (Full Price)</span>
+                      </td>
+
+                      <!-- Net POS Price -->
+                      <td class="px-4 py-3 text-right font-mono font-black text-xs text-primary whitespace-nowrap">
+                        {{ formatCurrency(bRow.netPrice, currency) }}
+                      </td>
+
+                      <!-- Margin -->
+                      <td class="px-4 py-3 text-right font-mono text-xs whitespace-nowrap">
+                        <span :class="bRow.marginPct >= 20 ? 'text-emerald-600 font-bold' : (bRow.marginPct > 0 ? 'text-amber-600 font-bold' : 'text-error font-black')">
+                          {{ bRow.marginPct.toFixed(1) }}%
+                        </span>
+                      </td>
+
+                      <!-- Actions -->
+                      <td class="px-4 py-3 text-right whitespace-nowrap">
+                        <div class="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            @click="openBranchPriceModal(bRow)"
+                            class="px-2.5 py-1 rounded-lg text-xs font-bold bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant/60 transition-colors cursor-pointer"
+                          >
+                            Set Price
+                          </button>
+                          <button
+                            type="button"
+                            @click="openProductDiscountModal(bRow.branchId)"
+                            class="px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer border"
+                            :class="bRow.hasDiscount 
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/25' 
+                              : 'bg-primary/10 text-primary border-primary/20 hover:bg-primary/20'"
+                          >
+                            {{ bRow.hasDiscount ? 'Edit Disc' : '+ Disc' }}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+
+                    <tr v-if="branchPricingRows.length === 0">
+                      <td colspan="7" class="py-12 text-center text-on-surface-variant select-none">
+                        <Building2 class="w-10 h-10 mx-auto text-outline mb-2 stroke-[1.5px]" />
+                        <p class="font-bold text-sm text-on-surface">No store branches found</p>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
         </div>
       </div>
 
@@ -1207,6 +1423,229 @@
       </div>
     </Modal>
 
+    <!-- 8. SET / EDIT PRODUCT DISCOUNT MODAL -->
+    <Modal
+      :isOpen="showProductDiscountModal"
+      :title="productDiscountForm.ruleId ? 'Edit Product Discount' : 'Set Product Discount'"
+      :subtitle="product?.name"
+      :onClose="() => showProductDiscountModal = false"
+      maxWidth="max-w-md"
+    >
+      <div v-if="product" class="space-y-4 text-xs font-sans">
+        <!-- Target Branch Selection -->
+        <div class="space-y-1.5">
+          <label class="font-bold text-on-surface">Store Branch</label>
+          <select
+            v-model="productDiscountForm.branchId"
+            :disabled="productDiscountForm.applyToAllBranches"
+            class="w-full p-2.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface text-xs outline-none focus:border-primary disabled:opacity-50 cursor-pointer font-medium"
+          >
+            <option v-for="b in vm.userBranches.value" :key="b.id" :value="b.id">
+              {{ b.name }} {{ b.id === currentBranchId ? '(Current)' : '' }}
+            </option>
+          </select>
+        </div>
+
+        <!-- Apply to All Branches Checkbox -->
+        <label class="flex items-center gap-2 cursor-pointer select-none p-2 rounded-lg bg-surface-container-low border border-outline-variant/60">
+          <input
+            type="checkbox"
+            v-model="productDiscountForm.applyToAllBranches"
+            class="rounded border-outline-variant text-primary focus:ring-primary w-4 h-4"
+          />
+          <span class="font-bold text-on-surface text-xs">Apply this discount to all branches across the store</span>
+        </label>
+
+        <!-- Discount Type Selector: % vs Fixed -->
+        <div class="space-y-1.5">
+          <label class="font-bold text-on-surface">Discount Method</label>
+          <div class="grid grid-cols-2 gap-2 p-1 bg-surface-container rounded-xl">
+            <button
+              type="button"
+              @click="productDiscountForm.discountType = 'PERCENTAGE'"
+              class="py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              :class="productDiscountForm.discountType === 'PERCENTAGE' ? 'bg-surface shadow text-primary font-black' : 'text-on-surface-variant hover:text-on-surface'"
+            >
+              <Percent class="w-3.5 h-3.5" />
+              <span>Percentage (%)</span>
+            </button>
+            <button
+              type="button"
+              @click="productDiscountForm.discountType = 'FIXED'"
+              class="py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              :class="productDiscountForm.discountType === 'FIXED' ? 'bg-surface shadow text-primary font-black' : 'text-on-surface-variant hover:text-on-surface'"
+            >
+              <Tag class="w-3.5 h-3.5" />
+              <span>Fixed ({{ currency }})</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Discount Rate / Amount Input -->
+        <div class="space-y-1.5">
+          <label class="font-bold text-on-surface">
+            {{ productDiscountForm.discountType === 'PERCENTAGE' ? 'Discount Rate (%) *' : `Discount Amount (${currency}) *` }}
+          </label>
+          <div class="relative">
+            <input
+              type="number"
+              v-model.number="productDiscountForm.discountRate"
+              :min="0"
+              :max="productDiscountForm.discountType === 'PERCENTAGE' ? 100 : product.price"
+              step="any"
+              placeholder="e.g. 10"
+              class="w-full p-2.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface font-mono font-bold text-xs outline-none focus:border-primary"
+            />
+            <span class="absolute right-3 top-1/2 -translate-y-1/2 text-outline font-bold">
+              {{ productDiscountForm.discountType === 'PERCENTAGE' ? '%' : currency }}
+            </span>
+          </div>
+        </div>
+
+        <!-- Optional Campaign Name -->
+        <div class="space-y-1.5">
+          <label class="font-bold text-on-surface">Campaign / Promotion Label (Optional)</label>
+          <input
+            type="text"
+            v-model="productDiscountForm.name"
+            placeholder="e.g. Weekend Flash Sale, Seasonal Clearance"
+            class="w-full p-2.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface text-xs outline-none focus:border-primary"
+          />
+        </div>
+
+        <!-- Live Preview Box -->
+        <div class="p-3.5 rounded-xl border border-outline-variant/60 bg-surface-container-low space-y-2 text-xs font-mono">
+          <div class="flex justify-between text-on-surface-variant">
+            <span>Standard Price:</span>
+            <span>{{ formatCurrency(product.price, currency) }}</span>
+          </div>
+          <div class="flex justify-between text-error font-bold">
+            <span>Promotional Discount:</span>
+            <span>-{{ formatCurrency(modalPreviewDiscountAmount, currency) }}</span>
+          </div>
+          <div class="flex justify-between text-primary font-black text-sm pt-1 border-t border-outline-variant/40">
+            <span>Effective Promo Price:</span>
+            <span>{{ formatCurrency(modalPreviewNetPrice, currency) }}</span>
+          </div>
+          <div class="flex justify-between text-xs pt-1 border-t border-outline-variant/40">
+            <span class="text-on-surface-variant">Estimated Margin:</span>
+            <span class="font-bold" :class="modalPreviewMarginPct >= 20 ? 'text-emerald-600' : (modalPreviewMarginPct > 0 ? 'text-amber-600' : 'text-error')">
+              {{ modalPreviewMarginPct.toFixed(1) }}%
+            </span>
+          </div>
+        </div>
+
+        <!-- Below Cost Guard Notice -->
+        <div 
+          v-if="product.cost > 0 && modalPreviewNetPrice < product.cost"
+          class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-800 dark:text-amber-300 text-xs space-y-1"
+        >
+          <div class="flex items-center gap-1.5 font-bold">
+            <AlertTriangle class="w-4 h-4 shrink-0" />
+            <span>Below Cost Warning</span>
+          </div>
+          <p class="text-[11px] leading-relaxed">
+            Effective price ({{ formatCurrency(modalPreviewNetPrice, currency) }}) is lower than purchase cost ({{ formatCurrency(product.cost, currency) }}).
+          </p>
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="flex justify-between items-center w-full">
+          <button
+            v-if="productDiscountForm.ruleId"
+            type="button"
+            @click="handleRemoveProductDiscount(productDiscountForm.branchId, productDiscountForm.applyToAllBranches)"
+            :disabled="isSavingProductDiscount"
+            class="px-3 py-2 rounded-xl text-xs font-bold text-error hover:bg-error-container transition-colors cursor-pointer"
+          >
+            Remove Discount
+          </button>
+          <div v-else></div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              @click="showProductDiscountModal = false"
+              :disabled="isSavingProductDiscount"
+              class="px-4 py-2 rounded-xl border border-outline-variant text-on-surface-variant font-bold text-xs cursor-pointer hover:bg-surface-container"
+            >
+              {{ $t('common.cancel') }}
+            </button>
+            <button
+              type="button"
+              @click="handleSaveProductDiscount"
+              :disabled="isSavingProductDiscount || !productDiscountForm.discountRate || productDiscountForm.discountRate <= 0"
+              class="px-5 py-2 rounded-xl bg-primary text-white font-bold text-xs cursor-pointer border-0 shadow-xs hover:opacity-95 flex items-center gap-2 disabled:opacity-50"
+            >
+              <RotateCw v-if="isSavingProductDiscount" class="w-3.5 h-3.5 animate-spin" />
+              <span>{{ isSavingProductDiscount ? $t('common.processing') : 'Save Discount' }}</span>
+            </button>
+          </div>
+        </div>
+      </template>
+    </Modal>
+
+    <!-- 9. SET / EDIT BRANCH PRICE MODAL -->
+    <Modal
+      :isOpen="showBranchPriceModal"
+      title="Set Branch Price Override"
+      :subtitle="selectedBranchPriceRow ? `${selectedBranchPriceRow.branchName} • ${product?.name}` : product?.name"
+      :onClose="() => showBranchPriceModal = false"
+      maxWidth="max-w-md"
+    >
+      <div v-if="selectedBranchPriceRow && product" class="space-y-4 text-xs font-sans">
+        <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/60 flex justify-between items-center text-xs">
+          <span class="text-on-surface-variant font-medium">Store Base Price:</span>
+          <span class="font-mono font-bold text-on-surface">{{ formatCurrency(product.price, currency) }}</span>
+        </div>
+
+        <!-- Retail Selling Price -->
+        <div class="space-y-1.5">
+          <label class="font-bold text-on-surface">Branch Retail Selling Price ({{ currency }}) *</label>
+          <input
+            type="number"
+            v-model.number="branchPriceForm.retailPrice"
+            :min="0"
+            step="any"
+            class="w-full p-2.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface font-mono font-bold text-xs outline-none focus:border-primary"
+          />
+        </div>
+
+        <!-- Wholesale Price -->
+        <div class="space-y-1.5">
+          <label class="font-bold text-on-surface">Branch Wholesale Price ({{ currency }}) (Optional)</label>
+          <input
+            type="number"
+            v-model.number="branchPriceForm.wholesalePrice"
+            :min="0"
+            step="any"
+            placeholder="Inherits store default if left blank"
+            class="w-full p-2.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface font-mono font-bold text-xs outline-none focus:border-primary"
+          />
+        </div>
+      </div>
+
+      <template #footer>
+        <button
+          type="button"
+          @click="showBranchPriceModal = false"
+          :disabled="isSavingBranchPrice"
+          class="px-4 py-2 rounded-xl border border-outline-variant text-on-surface-variant font-bold text-xs cursor-pointer hover:bg-surface-container"
+        >
+          {{ $t('common.cancel') }}
+        </button>
+        <button
+          type="button"
+          @click="handleSaveBranchPrice"
+          :disabled="isSavingBranchPrice || !branchPriceForm.retailPrice || branchPriceForm.retailPrice <= 0"
+          class="px-5 py-2 rounded-xl bg-primary text-white font-bold text-xs cursor-pointer border-0 shadow-xs hover:opacity-95 flex items-center gap-2 disabled:opacity-50"
+        >
+          <RotateCw v-if="isSavingBranchPrice" class="w-3.5 h-3.5 animate-spin" />
+          <span>{{ isSavingBranchPrice ? $t('common.processing') : 'Save Branch Price' }}</span>
+        </button>
+      </template>
+    </Modal>
+
   </div>
 </template>
 
@@ -1220,6 +1659,7 @@ import { productCategoryService, type ProductCategory } from '../services/produc
 import { showToast } from '../services/toastService';
 import { t } from '../i18n';
 import type { Product, StockMovement, Supplier } from '../models/types';
+import { branchPricingService, type ProductDiscountPayload } from '../services/branchPricingService';
 import Modal from '../components/common/Modal.vue';
 import JengaLoader from '../components/common/JengaLoader.vue';
 import AnimatedNumber from '../components/common/AnimatedNumber.vue';
@@ -1252,7 +1692,9 @@ import {
   RotateCcw, 
   ArrowDownRight, 
   ArrowUpRight,
-  ArrowLeftRight 
+  ArrowLeftRight,
+  Percent,
+  Lock
 } from 'lucide-vue-next';
 
 const route = useRoute();
@@ -1264,7 +1706,7 @@ const currency = computed(() => vm.settings.value.currency || 'TZS');
 
 const isLoading = ref(true);
 const isSubmitting = ref(false);
-const activeTab = ref<'movements' | 'sales' | 'purchases'>('movements');
+const activeTab = ref<'movements' | 'sales' | 'purchases' | 'pricing'>('movements');
 const availableCategories = ref<ProductCategory[]>([]);
 
 // Local Product & Records
@@ -1306,6 +1748,92 @@ const showEditModal = ref(false);
 const showRestockModal = ref(false);
 const showDeleteModal = ref(false);
 const isDeleting = ref(false);
+
+// Multi-Branch Pricing & Promotional Discount State
+const showProductDiscountModal = ref(false);
+const isSavingProductDiscount = ref(false);
+const showBranchPriceModal = ref(false);
+const isSavingBranchPrice = ref(false);
+
+const productDiscountForm = ref({
+  ruleId: '',
+  branchId: '',
+  applyToAllBranches: false,
+  discountType: 'PERCENTAGE' as 'PERCENTAGE' | 'FIXED',
+  discountRate: 0,
+  name: ''
+});
+
+interface BranchPriceRow {
+  branchId: string;
+  branchName: string;
+  branchCode?: string;
+  isCurrentBranch: boolean;
+  costPrice: number;
+  retailPrice: number;
+  wholesalePrice?: number | null;
+  hasOverride: boolean;
+  hasDiscount: boolean;
+  discountType?: 'PERCENTAGE' | 'FIXED' | 'FIXED_AMOUNT';
+  discountValue?: number;
+  discountRuleName?: string;
+  netPrice: number;
+  marginPct: number;
+}
+
+const selectedBranchPriceRow = ref<BranchPriceRow | null>(null);
+const branchPriceForm = ref({
+  retailPrice: 0,
+  wholesalePrice: ''
+});
+
+const branchPricingRows = ref<BranchPriceRow[]>([]);
+const currentBranchId = computed(() => localStorage.getItem('branchId') || '');
+
+const modalPreviewDiscountAmount = computed(() => {
+  if (!product.value) return 0;
+  const basePrice = Number(product.value.price) || 0;
+  const rate = Number(productDiscountForm.value.discountRate) || 0;
+  if (productDiscountForm.value.discountType === 'PERCENTAGE') {
+    return (basePrice * Math.min(100, Math.max(0, rate))) / 100;
+  }
+  return Math.min(basePrice, Math.max(0, rate));
+});
+
+const modalPreviewNetPrice = computed(() => {
+  if (!product.value) return 0;
+  const basePrice = Number(product.value.price) || 0;
+  return Math.max(0, basePrice - modalPreviewDiscountAmount.value);
+});
+
+const modalPreviewMarginPct = computed(() => {
+  if (!product.value) return 0;
+  const cost = Number(product.value.cost) || 0;
+  const net = modalPreviewNetPrice.value;
+  if (net <= 0) return 0;
+  return ((net - cost) / net) * 100;
+});
+
+const promotionalPrice = computed(() => {
+  const p = product.value;
+  if (!p) return 0;
+  const basePrice = Number(p.price) || 0;
+  if (!p.hasPredefinedDiscount || !p.discountValue) return basePrice;
+  const val = Number(p.discountValue) || 0;
+  if (p.discountType === 'FIXED' || (p.discountType as any) === 'FIXED_AMOUNT') {
+    return Math.max(0, basePrice - val);
+  }
+  return Math.max(0, basePrice * (1 - (val / 100)));
+});
+
+const promotionalMarginPct = computed(() => {
+  const p = product.value;
+  if (!p) return 0;
+  const promoP = promotionalPrice.value;
+  const cost = Number(p.cost) || 0;
+  if (promoP <= 0) return 0;
+  return ((promoP - cost) / promoP) * 100;
+});
 
 const editForm = ref({
   name: '',
@@ -1522,7 +2050,7 @@ const fetchData = async () => {
     }
 
     try {
-      const prodApiData = await api.get<any>(`/api/products/${id}`);
+      const prodApiData = await api.get<any>(`/api/products/${id}${branchId ? `?storeBranchId=${encodeURIComponent(branchId)}` : ''}`);
       if (prodApiData && prodApiData.id) {
         foundProd = {
           id: prodApiData.id,
@@ -1541,7 +2069,13 @@ const fetchData = async () => {
           conversionFactor: prodApiData.conversionFactor ? Number(prodApiData.conversionFactor) : undefined,
           unitOfMeasure: prodApiData.unitOfMeasure || prodApiData.UnitOfMeasure || 'PCS',
           expiryDate: prodApiData.expiryDate || undefined,
-          isActive: prodApiData.isActive !== false
+          isActive: prodApiData.isActive !== false,
+          hasBranchOverride: !!prodApiData.hasBranchOverride,
+          hasPredefinedDiscount: !!(prodApiData.hasPredefinedDiscount || (prodApiData.discountValue && Number(prodApiData.discountValue) > 0) || (prodApiData.predefinedDiscountValue && Number(prodApiData.predefinedDiscountValue) > 0)),
+          discountType: prodApiData.discountType || prodApiData.predefinedDiscountType || 'PERCENTAGE',
+          discountValue: prodApiData.discountValue !== undefined && prodApiData.discountValue !== null ? Number(prodApiData.discountValue) : (prodApiData.predefinedDiscountValue !== undefined && prodApiData.predefinedDiscountValue !== null ? Number(prodApiData.predefinedDiscountValue) : undefined),
+          discountRuleId: prodApiData.discountRuleId || prodApiData.predefinedDiscountRuleId,
+          discountRuleName: prodApiData.discountRuleName || prodApiData.predefinedDiscountRuleName
         };
       }
     } catch (_) {
@@ -1553,6 +2087,16 @@ const fetchData = async () => {
     }
 
     product.value = foundProd;
+
+    // Sync into vm.products if found
+    if (foundProd) {
+      const pIdx = vm.products.value.findIndex(item => item.id === foundProd!.id);
+      if (pIdx !== -1) {
+        vm.products.value[pIdx] = { ...vm.products.value[pIdx], ...foundProd };
+      }
+    }
+
+    loadBranchPricingData();
 
     // 2. Concurrently fetch dedicated product-level APIs (high performance, no filtering on frontend)
     const [summaryRes, movementsRes, salesRes, purchasesRes] = await Promise.allSettled([
@@ -1619,6 +2163,214 @@ const fetchData = async () => {
     showToast(err.message || 'Failed to load product details', 'error');
   } finally {
     isLoading.value = false;
+  }
+};
+
+// Multi-Branch Pricing & Promotional Discount Handlers
+const loadBranchPricingData = async () => {
+  if (!product.value) return;
+  const p = product.value;
+  const baseCost = Number(p.cost) || 0;
+  const basePrice = Number(p.price) || 0;
+  const baseWholesale = p.wholesalePrice ? Number(p.wholesalePrice) : null;
+
+  let branchesList: any[] = vm.userBranches.value;
+  if (!branchesList || branchesList.length === 0) {
+    try {
+      const res = await api.get<any[]>('/api/branches', { suppressToast: true });
+      if (Array.isArray(res)) {
+        branchesList = res;
+      }
+    } catch (_) {}
+  }
+
+  if (!branchesList || branchesList.length === 0) {
+    const curBranchId = currentBranchId.value;
+    if (curBranchId) {
+      branchesList = [{ id: curBranchId, name: 'Main Branch' }];
+    }
+  }
+
+  const rows: BranchPriceRow[] = [];
+  for (const b of branchesList) {
+    let rPrice = basePrice;
+    let wPrice = baseWholesale;
+    let hasOverride = false;
+    let hasDiscount = false;
+    let dType: any = undefined;
+    let dVal: number | undefined = undefined;
+    let ruleName: string | undefined = undefined;
+
+    try {
+      const bPrice = await branchPricingService.getBranchPrice(b.id, p.id);
+      if (bPrice) {
+        if (bPrice.retailPrice > 0) {
+          rPrice = bPrice.retailPrice;
+        }
+        if (bPrice.wholesalePrice !== undefined && bPrice.wholesalePrice !== null) {
+          wPrice = bPrice.wholesalePrice;
+        }
+        hasOverride = !!bPrice.hasBranchOverride;
+        if (bPrice.hasPredefinedDiscount && bPrice.discountValue && bPrice.discountValue > 0) {
+          hasDiscount = true;
+          dType = bPrice.discountType;
+          dVal = bPrice.discountValue;
+          ruleName = bPrice.discountRuleName;
+        }
+      }
+    } catch (_) {}
+
+    // If current branch and product.value has discount, sync it
+    if (b.id === currentBranchId.value && p.hasPredefinedDiscount && p.discountValue) {
+      hasDiscount = true;
+      dType = p.discountType;
+      dVal = p.discountValue;
+      ruleName = p.discountRuleName;
+    }
+
+    let netPrice = rPrice;
+    if (hasDiscount && dVal && dVal > 0) {
+      if (dType === 'FIXED' || dType === 'FIXED_AMOUNT') {
+        netPrice = Math.max(0, rPrice - dVal);
+      } else {
+        netPrice = Math.max(0, rPrice * (1 - (dVal / 100)));
+      }
+    }
+
+    const marginPct = netPrice > 0 ? ((netPrice - baseCost) / netPrice) * 100 : 0;
+
+    rows.push({
+      branchId: b.id,
+      branchName: b.name || 'Branch',
+      branchCode: b.code,
+      isCurrentBranch: b.id === currentBranchId.value,
+      costPrice: baseCost,
+      retailPrice: rPrice,
+      wholesalePrice: wPrice,
+      hasOverride,
+      hasDiscount,
+      discountType: dType,
+      discountValue: dVal,
+      discountRuleName: ruleName,
+      netPrice,
+      marginPct
+    });
+  }
+
+  branchPricingRows.value = rows;
+};
+
+const openProductDiscountModal = (targetBranchId?: string) => {
+  if (!product.value) return;
+  const p = product.value;
+  const branchId = targetBranchId || currentBranchId.value;
+
+  const targetRow = branchPricingRows.value.find(r => r.branchId === branchId);
+  const activeDiscountType = targetRow?.hasDiscount ? targetRow.discountType : (p.hasPredefinedDiscount ? p.discountType : 'PERCENTAGE');
+  const activeDiscountVal = targetRow?.hasDiscount ? targetRow.discountValue : (p.hasPredefinedDiscount ? p.discountValue : 0);
+  const activeRuleName = targetRow?.hasDiscount ? targetRow.discountRuleName : (p.hasPredefinedDiscount ? p.discountRuleName : '');
+
+  productDiscountForm.value = {
+    ruleId: p.discountRuleId || (targetRow?.hasDiscount ? 'active' : ''),
+    branchId: branchId,
+    applyToAllBranches: !targetBranchId,
+    discountType: (activeDiscountType === 'FIXED' || (activeDiscountType as any) === 'FIXED_AMOUNT') ? 'FIXED' : 'PERCENTAGE',
+    discountRate: Number(activeDiscountVal) || 0,
+    name: activeRuleName || ''
+  };
+  showProductDiscountModal.value = true;
+};
+
+const handleSaveProductDiscount = async () => {
+  if (!product.value || !productDiscountForm.value.branchId) return;
+  const p = product.value;
+  const rate = Number(productDiscountForm.value.discountRate);
+  if (isNaN(rate) || rate <= 0) {
+    showToast('Please enter a valid discount value', 'error');
+    return;
+  }
+
+  isSavingProductDiscount.value = true;
+  try {
+    const payload: ProductDiscountPayload = {
+      discountType: productDiscountForm.value.discountType,
+      discountRate: rate,
+      name: productDiscountForm.value.name.trim() || undefined,
+      applyToAllBranches: productDiscountForm.value.applyToAllBranches
+    };
+
+    await branchPricingService.setProductDiscount(
+      productDiscountForm.value.branchId,
+      p.id,
+      payload
+    );
+
+    showToast('Product promotional discount saved successfully!', 'success');
+    showProductDiscountModal.value = false;
+
+    await fetchData();
+  } catch (err: any) {
+    showToast(err.message || 'Failed to save product discount', 'error');
+  } finally {
+    isSavingProductDiscount.value = false;
+  }
+};
+
+const handleRemoveProductDiscount = async (branchId?: string, applyToAll = false) => {
+  if (!product.value) return;
+  const targetBranch = branchId || currentBranchId.value;
+  if (!targetBranch) return;
+
+  isSavingProductDiscount.value = true;
+  try {
+    await branchPricingService.removeProductDiscount(targetBranch, product.value.id, applyToAll);
+    showToast('Product discount removed successfully.', 'success');
+    showProductDiscountModal.value = false;
+
+    await fetchData();
+  } catch (err: any) {
+    showToast(err.message || 'Failed to remove product discount', 'error');
+  } finally {
+    isSavingProductDiscount.value = false;
+  }
+};
+
+const openBranchPriceModal = (row: BranchPriceRow) => {
+  selectedBranchPriceRow.value = row;
+  branchPriceForm.value = {
+    retailPrice: row.retailPrice,
+    wholesalePrice: row.wholesalePrice ? String(row.wholesalePrice) : ''
+  };
+  showBranchPriceModal.value = true;
+};
+
+const handleSaveBranchPrice = async () => {
+  if (!selectedBranchPriceRow.value || !product.value) return;
+  const row = selectedBranchPriceRow.value;
+  const rPrice = Number(branchPriceForm.value.retailPrice);
+  if (isNaN(rPrice) || rPrice <= 0) {
+    showToast('Please enter a valid retail price', 'error');
+    return;
+  }
+
+  isSavingBranchPrice.value = true;
+  try {
+    const wPrice = branchPriceForm.value.wholesalePrice ? Number(branchPriceForm.value.wholesalePrice) : null;
+    await branchPricingService.upsertBranchPrice({
+      storeBranchId: row.branchId,
+      productId: product.value.id,
+      retailPrice: rPrice,
+      wholesalePrice: wPrice
+    });
+
+    showToast(`Branch price updated for ${row.branchName}`, 'success');
+    showBranchPriceModal.value = false;
+
+    await fetchData();
+  } catch (err: any) {
+    showToast(err.message || 'Failed to update branch price', 'error');
+  } finally {
+    isSavingBranchPrice.value = false;
   }
 };
 

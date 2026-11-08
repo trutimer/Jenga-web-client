@@ -29,12 +29,27 @@ export interface Product {
   initialLocationId?: string;
   storeBranchId?: string;
   storeId?: string;
+  hasBranchOverride?: boolean;
+  storeDefaultPrice?: number;
+  storeDefaultWholesalePrice?: number;
+  hasPredefinedDiscount?: boolean;
+  discountType?: 'PERCENTAGE' | 'FIXED' | 'FIXED_AMOUNT';
+  discountValue?: number;
+  discountRuleId?: string;
+  discountRuleName?: string;
 }
 
 export interface CartItem {
   product: Product;
   quantity: number;
   discount: number; // in currency units
+  discountPercent?: number; // percentage discount applied (0-100)
+  discountType?: 'PERCENTAGE' | 'FIXED_AMOUNT';
+  discountAmount?: number;
+  isWholesale?: boolean;
+  hasPredefinedDiscount?: boolean;
+  predefinedDiscountLabel?: string;
+  predefinedDiscountName?: string;
 }
 
 export interface Transaction {
@@ -56,6 +71,14 @@ export interface Transaction {
   customerCode?: string;
   reversedById?: string | null;
   status?: 'PAID' | 'UNPAID' | 'VOID' | 'PARTIALLY_PAID' | 'SUCCESS' | string;
+  cartDiscountType?: 'NONE' | 'PERCENTAGE' | 'FIXED_AMOUNT';
+  cartDiscountRate?: number;
+  discountReason?: string;
+  supervisorAuth?: {
+    supervisorId?: string;
+    identifier?: string;
+    pin: string;
+  };
 }
 
 export type PurchaseStatus = 'COMPLETED' | 'PARTIALLY_RETURNED' | 'REVERSED';
@@ -333,6 +356,7 @@ export interface AppUser {
   twoFactorPrompt?: boolean;
   hasTakenTour?: boolean;
   has_taken_tour?: boolean;
+  hasSupervisorPin?: boolean;
 }
 
 export interface TwoFactorSetupResponse {
@@ -1254,16 +1278,19 @@ export type MakerCheckerAction =
   | 'SALE_REVERSAL'
   | 'CREDIT_SALE'
   | 'EXPENSE_PAYOUT'
-  | 'STOCK_ADJUSTMENT';
+  | 'STOCK_ADJUSTMENT'
+  | 'SALE_DISCOUNT';
 
 export type MakerCheckerStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 export interface StoreApprovalPolicy {
   id?: string;
   storeId?: string;
+  storeBranchId?: string;
   actionType: MakerCheckerAction;
   isEnabled: boolean;
   minAmountThreshold: number;
+  maxCashierDiscountPercent?: number | null;
   allowedCheckerRole: UserRole;
   enforceDistinctChecker: boolean;
   allowOwnerSelfApproval: boolean;
@@ -1273,9 +1300,61 @@ export interface StoreApprovalPolicy {
 export interface StoreApprovalPolicyUpdateRequest {
   isEnabled: boolean;
   minAmountThreshold: number;
+  maxCashierDiscountPercent?: number | null;
   allowedCheckerRole: UserRole;
   enforceDistinctChecker: boolean;
   allowOwnerSelfApproval: boolean;
+  storeBranchId?: string;
+}
+
+// ==========================================
+// MULTI-BRANCH PRICING & PROMOTIONAL RULES
+// ==========================================
+
+export interface BranchProductPrice {
+  id?: string;
+  storeBranchId?: string;
+  branchId?: string;
+  productId: string;
+  retailPrice: number;
+  sellingPrice?: number;
+  wholesalePrice?: number | null;
+  costPrice?: number | null;
+  hasBranchOverride?: boolean;
+  hasPredefinedDiscount?: boolean;
+  discountType?: 'PERCENTAGE' | 'FIXED' | 'FIXED_AMOUNT';
+  discountValue?: number | null;
+  discountRuleId?: string;
+  discountRuleName?: string;
+  effectiveFrom?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface BranchProductPriceUpdatePayload {
+  storeBranchId: string;
+  productId: string;
+  retailPrice: number;
+  wholesalePrice?: number | null;
+  costPrice?: number | null;
+}
+
+export interface BranchDiscountRule {
+  id?: string;
+  storeBranchId: string;
+  ruleName: string;
+  discountType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+  discountValue: number;
+  scope: 'ALL_PRODUCTS' | 'CATEGORY' | 'PRODUCT';
+  targetCategoryId?: string | null;
+  targetProductId?: string | null;
+  minOrderAmount?: number | null;
+  minSpend?: number | null;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface MakerCheckerRequest {

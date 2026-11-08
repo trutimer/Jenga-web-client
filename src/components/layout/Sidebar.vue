@@ -391,6 +391,7 @@ const menuItems = computed<MenuItem[]>(() => {
   const settingsChildren: SubMenuItem[] = [
     { section: 'profile', label: t('settings.storeProfile'), icon: Store },
     ...(canAccessMakerChecker.value ? [{ section: 'maker-checker', label: t('settings.makerCheckerConfig'), icon: ShieldCheck }] : []),
+    { section: 'discounts', label: t('settings.branchDiscounts') || 'Branch Discounts', icon: Tags },
     { section: 'hardware', label: t('settings.hardwareBarcode'), icon: QrCode },
     { section: 'account', label: t('settings.accountProfile'), icon: User },
     ...(isElectronApp.value ? [{ section: 'updates', label: t('settings.appUpdates'), icon: RefreshCw }] : [])

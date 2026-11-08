@@ -44,12 +44,31 @@
             :key="p.id"
             type="button"
             @click="addProductToCart(p)"
-            class="p-2.5 rounded-lg border border-outline-variant hover:border-primary bg-surface-container-lowest hover:shadow-sm text-left cursor-pointer transition-all flex flex-col justify-between h-14"
+            class="p-2.5 rounded-lg border border-outline-variant hover:border-primary bg-surface-container-lowest hover:shadow-sm text-left cursor-pointer transition-all flex flex-col justify-between h-14 relative"
           >
-            <p class="text-xs font-bold text-on-surface truncate w-full leading-tight">{{ p.name }}</p>
+            <div class="flex items-center justify-between gap-1 w-full">
+              <p class="text-xs font-bold text-on-surface truncate leading-tight">{{ p.name }}</p>
+              <span 
+                v-if="p.hasPredefinedDiscount && p.discountValue" 
+                class="px-1 py-0.2 rounded text-[8.5px] font-black font-mono bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 shrink-0"
+                :title="`Preset Promo: -${p.discountType === 'FIXED' || p.discountType === 'FIXED_AMOUNT' ? formatCurrencyWithoutSymbol(p.discountValue, currency) : p.discountValue + '%'}`"
+              >
+                🏷️ -{{ p.discountType === 'FIXED' || p.discountType === 'FIXED_AMOUNT' ? formatCurrencyWithoutSymbol(p.discountValue, currency) : `${p.discountValue}%` }}
+              </span>
+            </div>
             <div class="flex justify-between items-center w-full mt-1">
               <span class="text-[10px] text-outline font-semibold">{{ $t('checkout.stockLabel', { count: p.stock }) }}</span>
-              <span class="text-[10.5px] font-mono font-black text-primary">{{ formatCurrency(p.price, currency) }}</span>
+              <div class="flex items-center gap-1">
+                <span 
+                  v-if="p.hasPredefinedDiscount && p.discountValue" 
+                  class="text-[9px] font-mono text-outline line-through"
+                >
+                  {{ formatCurrencyWithoutSymbol(p.price, currency) }}
+                </span>
+                <span class="text-[10.5px] font-mono font-black text-primary">
+                  {{ formatCurrency(p.hasPredefinedDiscount && p.discountValue ? (p.discountType === 'FIXED' || p.discountType === 'FIXED_AMOUNT' ? Math.max(0, p.price - p.discountValue) : Math.max(0, p.price * (1 - p.discountValue / 100))) : p.price, currency) }}
+                </span>
+              </div>
             </div>
           </button>
         </div>
@@ -117,31 +136,68 @@
 
             <!-- Pricing column -->
             <div class="col-span-2 flex flex-col items-end justify-center">
-              <span class="font-mono text-xs font-semibold text-on-surface">
-                {{ formatCurrency(getItemPrice(item), currency) }}
-              </span>
-              <button 
-                v-if="item.product.wholesalePrice !== undefined && item.product.wholesalePrice !== null"
-                type="button"
-                @click="togglePriceType(item)"
-                class="mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider uppercase transition-all border cursor-pointer select-none"
-                :class="item.isWholesale 
-                  ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100' 
-                  : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'"
+              <div class="flex items-center gap-1.5">
+                <span 
+                  v-if="item.discount > 0" 
+                  class="font-mono text-[11px] line-through text-on-surface-variant/60"
+                >
+                  {{ formatCurrency(getItemPrice(item), currency) }}
+                </span>
+                <span class="font-mono text-xs font-semibold text-on-surface">
+                  {{ formatCurrency(Math.max(0, getItemPrice(item) - item.discount), currency) }}
+                </span>
+              </div>
+              <div class="flex items-center gap-1 mt-1">
+                <button 
+                  v-if="item.product.wholesalePrice !== undefined && item.product.wholesalePrice !== null"
+                  type="button"
+                  @click="togglePriceType(item)"
+                  class="px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider uppercase transition-all border cursor-pointer select-none"
+                  :class="item.isWholesale 
+                    ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' 
+                    : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'"
+                >
+                  {{ item.isWholesale ? $t('checkout.wholesale') : $t('checkout.retail') }}
+                </button>
+                <!-- Predefined Discount Locked Badge -->
+                <button
+                  v-if="item.hasPredefinedDiscount"
+                  type="button"
+                  @click="handlePresetDiscountClick(item)"
+                  class="px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider uppercase transition-all border cursor-pointer select-none flex items-center gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/20"
+                  :title="`Preset discount locked (${item.predefinedDiscountLabel || item.discountPercent + '%'}). Manual line-item discounts are disabled for this product.`"
+                >
+                  <Lock class="w-2.5 h-2.5 text-amber-600 dark:text-amber-400" />
+                  <span>{{ item.predefinedDiscountLabel || (item.discountPercent ? `-${item.discountPercent}%` : `-${formatCurrencyWithoutSymbol(item.discount, currency)}`) }}</span>
+                </button>
+
+                <!-- Manual Line Discount Button -->
+                <button
+                  v-else
+                  type="button"
+                  @click="openLineDiscountModal(item)"
+                  class="px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider uppercase transition-all border cursor-pointer select-none flex items-center gap-0.5"
+                  :class="item.discount > 0
+                    ? 'bg-primary/10 text-primary border-primary/30 hover:bg-primary/20'
+                    : 'bg-surface-container text-on-surface-variant border-outline-variant/50 hover:bg-surface-container-high'"
+                  :title="item.discount > 0 ? `Discount: ${item.discountPercent ? item.discountPercent + '%' : formatCurrency(item.discount, currency)}` : 'Add discount'"
+                >
+                  <Percent class="w-2.5 h-2.5" />
+                  <span>{{ item.discount > 0 ? (item.discountPercent ? `-${item.discountPercent}%` : `-${formatCurrencyWithoutSymbol(item.discount, currency)}`) : '+ Disc' }}</span>
+                </button>
+              </div>
+              <span
+                v-if="item.product.cost > 0 && (getItemPrice(item) - item.discount) < item.product.cost"
+                class="mt-0.5 text-[9px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-0.5"
+                title="Priced below purchase cost! Requires Admin authorization."
               >
-                {{ item.isWholesale ? $t('checkout.wholesale') : $t('checkout.retail') }}
-              </button>
-              <span 
-                v-else
-                class="mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider uppercase bg-gray-100 text-gray-400 border border-gray-200 select-none cursor-default"
-              >
-                {{ $t('checkout.retailOnly') }}
+                ⚠️ Below cost
               </span>
             </div>
 
             <!-- Line Total column -->
             <div class="col-span-2 text-right font-mono text-sm font-black text-primary">
-              {{ formatCurrency((getItemPrice(item) - item.discount) * item.quantity, currency) }}
+              {{ formatCurrency(Math.max(0, (getItemPrice(item) - item.discount) * item.quantity), currency) }}
             </div>
           </div>
         </div>
@@ -158,7 +214,20 @@
             <span class="font-mono text-on-surface font-bold">{{ formatCurrency(subtotal, currency) }}</span>
           </div>
           <div class="flex justify-between items-center text-sm font-semibold text-tertiary">
-            <span>{{ $t('checkout.discounts') }}</span>
+            <div class="flex items-center gap-2">
+              <span>{{ $t('checkout.discounts') }}</span>
+              <button
+                type="button"
+                @click="openCartDiscountModal"
+                class="px-2 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer border flex items-center gap-1"
+                :class="cartDiscountType !== 'NONE' && cartDiscountValue > 0
+                  ? 'bg-tertiary/15 text-tertiary border-tertiary/30 hover:bg-tertiary/25'
+                  : 'bg-surface-container text-on-surface-variant border-outline-variant/60 hover:text-on-surface hover:bg-surface-container-high'"
+              >
+                <Tag class="w-3 h-3" />
+                <span>{{ cartDiscountType !== 'NONE' && cartDiscountValue > 0 ? (cartDiscountType === 'PERCENTAGE' ? `Cart: -${cartDiscountValue}%` : `Cart: -${formatCurrencyWithoutSymbol(cartDiscountValue, currency)}`) : '+ Cart Disc' }}</span>
+              </button>
+            </div>
             <span class="font-mono font-bold">-{{ formatCurrency(discount, currency) }}</span>
           </div>
           <div class="flex justify-between items-center text-sm font-semibold text-on-surface-variant">
@@ -170,6 +239,20 @@
             <span class="text-xl font-black text-primary font-mono tracking-tight">
               {{ formatCurrency(total, currency) }}
             </span>
+          </div>
+          <div 
+            v-if="hasBelowCostItems"
+            class="mt-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs font-semibold flex items-center gap-1.5"
+          >
+            <AlertCircle class="w-4 h-4 shrink-0" />
+            <span>Contains item(s) below cost. Requires Admin approval.</span>
+          </div>
+          <div 
+            v-else-if="effectiveDiscountPercent > maxCashierDiscountPercent && vm.userRole.value === 'CASHIER'"
+            class="mt-2 p-2 rounded-lg bg-primary/10 border border-primary/20 text-primary text-xs font-semibold flex items-center gap-1.5"
+          >
+            <ShieldCheck class="w-4 h-4 shrink-0" />
+            <span>Discount ({{ effectiveDiscountPercent.toFixed(1) }}%) exceeds limit ({{ maxCashierDiscountPercent }}%). Requires Manager PIN.</span>
           </div>
         </div>
 
@@ -467,15 +550,421 @@
       </div>
     </div>
   </Modal>
+
+  <!-- MODAL: LINE ITEM DISCOUNT -->
+  <Modal
+    :isOpen="showLineDiscountModal"
+    :title="selectedCartItemForDiscount ? `Discount: ${selectedCartItemForDiscount.product.name}` : 'Line Discount'"
+    :onClose="() => showLineDiscountModal = false"
+    maxWidth="max-w-md"
+  >
+    <div v-if="selectedCartItemForDiscount" class="space-y-4">
+      <!-- Item Base Price Banner -->
+      <div class="p-3 rounded-xl bg-surface-container flex justify-between items-center text-xs">
+        <span class="text-on-surface-variant font-medium">Standard Selling Price:</span>
+        <span class="font-mono font-bold text-on-surface text-sm">{{ formatCurrency(getItemPrice(selectedCartItemForDiscount), currency) }}</span>
+      </div>
+
+      <!-- Mode Toggle: % vs Fixed -->
+      <div class="grid grid-cols-2 gap-2 p-1 bg-surface-container rounded-xl">
+        <button
+          type="button"
+          @click="tempLineDiscountType = 'PERCENTAGE'"
+          class="py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+          :class="tempLineDiscountType === 'PERCENTAGE' ? 'bg-surface shadow text-primary font-black' : 'text-on-surface-variant hover:text-on-surface'"
+        >
+          <Percent class="w-3.5 h-3.5" />
+          <span>Percentage (%)</span>
+        </button>
+        <button
+          type="button"
+          @click="tempLineDiscountType = 'FIXED_AMOUNT'"
+          class="py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+          :class="tempLineDiscountType === 'FIXED_AMOUNT' ? 'bg-surface shadow text-primary font-black' : 'text-on-surface-variant hover:text-on-surface'"
+        >
+          <Tag class="w-3.5 h-3.5" />
+          <span>Fixed ({{ currency }})</span>
+        </button>
+      </div>
+
+      <!-- Value Input -->
+      <div>
+        <label class="block text-xs font-bold text-on-surface mb-1">
+          {{ tempLineDiscountType === 'PERCENTAGE' ? 'Discount Percentage (%)' : `Discount Amount (${currency} per unit)` }}
+        </label>
+        <div class="relative">
+          <input
+            type="number"
+            v-model.number="tempLineDiscountValue"
+            :min="0"
+            :max="tempLineDiscountType === 'PERCENTAGE' ? 100 : getItemPrice(selectedCartItemForDiscount)"
+            step="any"
+            placeholder="0"
+            class="w-full px-3.5 py-2.5 text-sm font-mono font-bold rounded-xl border border-outline-variant bg-surface-container-lowest focus:border-primary focus:outline-none"
+          />
+          <span class="absolute right-3.5 top-2.5 text-xs font-bold text-on-surface-variant">
+            {{ tempLineDiscountType === 'PERCENTAGE' ? '%' : currency }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Quick Percentage Shortcuts -->
+      <div v-if="tempLineDiscountType === 'PERCENTAGE'" class="flex items-center gap-2">
+        <span class="text-[11px] text-on-surface-variant font-medium">Quick:</span>
+        <button
+          v-for="p in [5, 10, 15, 20]"
+          :key="p"
+          type="button"
+          @click="tempLineDiscountValue = p"
+          class="px-2.5 py-1 text-xs font-bold font-mono rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors cursor-pointer"
+        >
+          {{ p }}%
+        </button>
+      </div>
+
+      <!-- Calculated Live Preview -->
+      <div class="p-3 rounded-xl border border-outline-variant/60 bg-surface-container-lowest space-y-1.5 text-xs font-mono">
+        <div class="flex justify-between text-on-surface-variant">
+          <span>Unit Discount:</span>
+          <span class="text-error font-bold">-{{ formatCurrency(previewLineDiscountAmount, currency) }}</span>
+        </div>
+        <div class="flex justify-between text-on-surface font-semibold">
+          <span>Net Unit Price:</span>
+          <span>{{ formatCurrency(previewLineNetPrice, currency) }}</span>
+        </div>
+        <div class="flex justify-between pt-1 border-t border-outline-variant/40 text-primary font-black text-sm">
+          <span>Line Total ({{ selectedCartItemForDiscount.quantity }} qty):</span>
+          <span>{{ formatCurrency(previewLineNetPrice * selectedCartItemForDiscount.quantity, currency) }}</span>
+        </div>
+      </div>
+
+      <!-- Below-Cost Warning -->
+      <div
+        v-if="selectedCartItemForDiscount.product.cost > 0 && previewLineNetPrice < selectedCartItemForDiscount.product.cost"
+        class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-400 text-xs space-y-1"
+      >
+        <div class="flex items-center gap-1.5 font-bold">
+          <AlertCircle class="w-4 h-4 shrink-0" />
+          <span>Below Purchase Cost Notice</span>
+        </div>
+        <p class="text-[11px] leading-relaxed">
+          Product cost is {{ formatCurrency(selectedCartItemForDiscount.product.cost, currency) }}. Selling below cost requires explicit ADMIN authorization.
+        </p>
+      </div>
+    </div>
+
+    <template #footer>
+      <div class="flex justify-between items-center w-full">
+        <button
+          v-if="selectedCartItemForDiscount && selectedCartItemForDiscount.discount > 0"
+          type="button"
+          @click="clearLineDiscount"
+          class="px-3 py-2 text-xs font-bold text-error hover:bg-error-container rounded-xl transition-colors cursor-pointer"
+        >
+          Remove Discount
+        </button>
+        <div v-else></div>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="showLineDiscountModal = false"
+            class="px-3.5 py-2 text-xs font-bold text-on-surface-variant hover:bg-surface-container rounded-xl transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            @click="applyLineDiscount"
+            class="px-4 py-2 text-xs font-bold bg-primary text-on-primary hover:bg-primary-hover rounded-xl transition-colors cursor-pointer"
+          >
+            Apply Discount
+          </button>
+        </div>
+      </div>
+    </template>
+  </Modal>
+
+  <!-- MODAL: CART-LEVEL DISCOUNT -->
+  <Modal
+    :isOpen="showCartDiscountModal"
+    title="Apply Cart-Level Discount"
+    :onClose="() => showCartDiscountModal = false"
+    maxWidth="max-w-md"
+  >
+    <div class="space-y-4">
+      <!-- Mode Toggle: % vs Fixed -->
+      <div class="grid grid-cols-2 gap-2 p-1 bg-surface-container rounded-xl">
+        <button
+          type="button"
+          @click="tempCartDiscountType = 'PERCENTAGE'"
+          class="py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+          :class="tempCartDiscountType === 'PERCENTAGE' ? 'bg-surface shadow text-primary font-black' : 'text-on-surface-variant hover:text-on-surface'"
+        >
+          <Percent class="w-3.5 h-3.5" />
+          <span>Percentage (%)</span>
+        </button>
+        <button
+          type="button"
+          @click="tempCartDiscountType = 'FIXED_AMOUNT'"
+          class="py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+          :class="tempCartDiscountType === 'FIXED_AMOUNT' ? 'bg-surface shadow text-primary font-black' : 'text-on-surface-variant hover:text-on-surface'"
+        >
+          <Tag class="w-3.5 h-3.5" />
+          <span>Fixed ({{ currency }})</span>
+        </button>
+      </div>
+
+      <!-- Value Input -->
+      <div>
+        <label class="block text-xs font-bold text-on-surface mb-1">
+          {{ tempCartDiscountType === 'PERCENTAGE' ? 'Cart Discount (%)' : `Cart Discount Amount (${currency})` }}
+        </label>
+        <div class="relative">
+          <input
+            type="number"
+            v-model.number="tempCartDiscountValue"
+            :min="0"
+            :max="tempCartDiscountType === 'PERCENTAGE' ? 100 : subtotalAfterLineDiscounts"
+            step="any"
+            placeholder="0"
+            class="w-full px-3.5 py-2.5 text-sm font-mono font-bold rounded-xl border border-outline-variant bg-surface-container-lowest focus:border-primary focus:outline-none"
+          />
+          <span class="absolute right-3.5 top-2.5 text-xs font-bold text-on-surface-variant">
+            {{ tempCartDiscountType === 'PERCENTAGE' ? '%' : currency }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Quick Percentage Shortcuts -->
+      <div v-if="tempCartDiscountType === 'PERCENTAGE'" class="flex items-center gap-2">
+        <span class="text-[11px] text-on-surface-variant font-medium">Quick:</span>
+        <button
+          v-for="p in [2, 5, 10, 15]"
+          :key="p"
+          type="button"
+          @click="tempCartDiscountValue = p"
+          class="px-2.5 py-1 text-xs font-bold font-mono rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors cursor-pointer"
+        >
+          {{ p }}%
+        </button>
+      </div>
+
+      <!-- Reason Input -->
+      <div>
+        <label class="block text-xs font-bold text-on-surface mb-1">
+          Discount Reason
+        </label>
+        <input
+          type="text"
+          v-model="tempCartDiscountReason"
+          placeholder="e.g. Loyalty customer, clearance, manager agreed"
+          class="w-full px-3.5 py-2 text-xs rounded-xl border border-outline-variant bg-surface-container-lowest focus:border-primary focus:outline-none"
+        />
+      </div>
+
+      <!-- Summary Preview -->
+      <div class="p-3 rounded-xl border border-outline-variant/60 bg-surface-container-lowest space-y-1.5 text-xs font-mono">
+        <div class="flex justify-between text-on-surface-variant">
+          <span>Subtotal (After Line Discounts):</span>
+          <span>{{ formatCurrency(subtotalAfterLineDiscounts, currency) }}</span>
+        </div>
+        <div class="flex justify-between text-error font-bold">
+          <span>Cart Discount:</span>
+          <span>-{{ formatCurrency(previewCartDiscountAmount, currency) }}</span>
+        </div>
+        <div class="flex justify-between pt-1 border-t border-outline-variant/40 text-primary font-black text-sm">
+          <span>New Net Total:</span>
+          <span>{{ formatCurrency(previewCartNetTotal, currency) }}</span>
+        </div>
+      </div>
+    </div>
+
+    <template #footer>
+      <div class="flex justify-between items-center w-full">
+        <button
+          v-if="cartDiscountValue > 0"
+          type="button"
+          @click="clearCartDiscount"
+          class="px-3 py-2 text-xs font-bold text-error hover:bg-error-container rounded-xl transition-colors cursor-pointer"
+        >
+          Remove Discount
+        </button>
+        <div v-else></div>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="showCartDiscountModal = false"
+            class="px-3.5 py-2 text-xs font-bold text-on-surface-variant hover:bg-surface-container rounded-xl transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            @click="applyCartDiscount"
+            class="px-4 py-2 text-xs font-bold bg-primary text-on-primary hover:bg-primary-hover rounded-xl transition-colors cursor-pointer"
+          >
+            Apply Cart Discount
+          </button>
+        </div>
+      </div>
+    </template>
+  </Modal>
+
+  <!-- MODAL: SUPERVISOR PIN AUTHORIZATION & MAKER-CHECKER -->
+  <Modal
+    :isOpen="showSupervisorModal"
+    title="Supervisor Authorization Required"
+    :onClose="closeSupervisorModal"
+    maxWidth="max-w-sm"
+  >
+    <div class="space-y-4">
+      <!-- Notice Header -->
+      <div 
+        class="p-3 rounded-xl border flex items-start gap-3"
+        :class="hasBelowCostItems ? 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300' : 'bg-primary/10 border-primary/25 text-on-surface'"
+      >
+        <AlertCircle v-if="hasBelowCostItems" class="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+        <ShieldCheck v-else class="w-5 h-5 text-primary shrink-0 mt-0.5" />
+        <div class="text-xs space-y-0.5">
+          <p class="font-bold">
+            {{ hasBelowCostItems ? 'Below Purchase Cost Alert' : 'Cashier Discount Threshold Exceeded' }}
+          </p>
+          <p class="text-[11px] leading-relaxed text-on-surface-variant">
+            {{ hasBelowCostItems 
+              ? 'One or more items are discounted below purchase cost. Requires explicit ADMIN authorization.' 
+              : `Total discount (${effectiveDiscountPercent.toFixed(1)}%) exceeds cashier limit (${maxCashierDiscountPercent}%). Supervisor 4-digit PIN required.` 
+            }}
+          </p>
+        </div>
+      </div>
+
+      <!-- Supervisor Selector -->
+      <div>
+        <label class="block text-xs font-bold text-on-surface mb-1">
+          Authorizing Supervisor
+        </label>
+        <select
+          v-model="selectedSupervisorId"
+          class="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-outline-variant bg-surface-container-lowest focus:border-primary focus:outline-none cursor-pointer"
+        >
+          <option value="" disabled>-- Select Authorizing Supervisor --</option>
+          <option
+            v-for="sup in eligibleSupervisors"
+            :key="sup.id"
+            :value="sup.id"
+          >
+            {{ sup.fullName }} ({{ sup.role }})
+          </option>
+        </select>
+        <p v-if="eligibleSupervisors.length === 0" class="text-[10px] text-error mt-1 font-medium">
+          No supervisor with PIN configured found. You can park the sale for remote approval below.
+        </p>
+      </div>
+
+      <!-- 4-Digit Masked PIN Display -->
+      <div class="flex flex-col items-center gap-2 py-1">
+        <span class="text-xs font-bold text-on-surface-variant uppercase tracking-wider">Supervisor PIN</span>
+        <div class="flex items-center gap-3">
+          <div
+            v-for="i in 4"
+            :key="i"
+            class="w-10 h-10 rounded-xl border-2 flex items-center justify-center transition-all"
+            :class="enteredPin.length >= i 
+              ? 'border-primary bg-primary/10 shadow-sm scale-105' 
+              : 'border-outline-variant/60 bg-surface-container-lowest'"
+          >
+            <div 
+              v-if="enteredPin.length >= i"
+              class="w-3.5 h-3.5 rounded-full bg-primary"
+            ></div>
+            <span v-else class="text-outline/40 text-lg">·</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Touchscreen Numpad (3 x 4 Grid) -->
+      <div class="grid grid-cols-3 gap-2 px-2 max-w-[260px] mx-auto select-none">
+        <button
+          v-for="digit in ['1', '2', '3', '4', '5', '6', '7', '8', '9']"
+          :key="digit"
+          type="button"
+          @click="appendPinDigit(digit)"
+          class="h-11 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/40 text-lg font-bold text-on-surface active:scale-95 transition-all flex items-center justify-center cursor-pointer shadow-xs"
+        >
+          {{ digit }}
+        </button>
+        <button
+          type="button"
+          @click="clearPin"
+          class="h-11 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/40 text-xs font-bold text-on-surface-variant uppercase active:scale-95 transition-all flex items-center justify-center cursor-pointer shadow-xs"
+        >
+          C
+        </button>
+        <button
+          type="button"
+          @click="appendPinDigit('0')"
+          class="h-11 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/40 text-lg font-bold text-on-surface active:scale-95 transition-all flex items-center justify-center cursor-pointer shadow-xs"
+        >
+          0
+        </button>
+        <button
+          type="button"
+          @click="backspacePin"
+          class="h-11 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/40 text-sm font-bold text-on-surface-variant active:scale-95 transition-all flex items-center justify-center cursor-pointer shadow-xs"
+        >
+          ⌫
+        </button>
+      </div>
+
+      <!-- Remote Maker-Checker Option -->
+      <div class="pt-2 border-t border-outline-variant/50">
+        <button
+          type="button"
+          :disabled="isSubmittingSale"
+          @click="handleParkForRemoteApproval"
+          class="w-full py-2.5 px-3 rounded-xl border border-dashed border-outline-variant hover:border-primary bg-surface-container-lowest hover:bg-surface-container text-xs font-bold text-on-surface transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+        >
+          <Pause class="w-4 h-4 text-tertiary" />
+          <span>Supervisor Away? Park for Remote Approval</span>
+        </button>
+        <p class="text-[10px] text-on-surface-variant text-center mt-1">
+          Sale will be queued for approval. Stock is held immediately.
+        </p>
+      </div>
+    </div>
+
+    <template #footer>
+      <div class="flex items-center justify-end gap-2 w-full">
+        <button
+          type="button"
+          @click="closeSupervisorModal"
+          class="px-3.5 py-2 text-xs font-bold text-on-surface-variant hover:bg-surface-container rounded-xl transition-colors cursor-pointer"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          :disabled="enteredPin.length !== 4 || !selectedSupervisorId || isSubmittingSale"
+          @click="handleAuthorizeAndComplete"
+          class="px-4 py-2 text-xs font-bold bg-primary text-on-primary hover:bg-primary-hover rounded-xl transition-all cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+        >
+          <CheckCircle class="w-4 h-4" />
+          <span>{{ isSubmittingSale ? 'Verifying...' : 'Authorize Sale' }}</span>
+        </button>
+      </div>
+    </template>
+  </Modal>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
+import { useUserViewModel } from '../viewmodels/useUserViewModel';
+import { makerCheckerService } from '../services/makerCheckerService';
 import { showToast } from '../services/toastService';
 import { customerService } from '../services/customerService';
 import { useBarcodeScanner, playPOSSound } from '../composables/useBarcodeScanner';
-import type { Product, CartItem, Transaction, Customer } from '../models/types';
+import type { Product, CartItem, Transaction, Customer, AppUser } from '../models/types';
 import { formatCurrency, formatCurrencyWithoutSymbol } from '../models/mockData';
 import Modal from '../components/common/Modal.vue';
 import { t } from '../i18n';
@@ -490,10 +979,38 @@ import {
   Grid,
   UserCheck,
   Search,
-  LogOut
+  LogOut,
+  Tag,
+  Percent,
+  ShieldCheck,
+  Lock
 } from 'lucide-vue-next';
 
 const vm = useAppViewModel();
+const userVm = useUserViewModel();
+
+// Cart-Level Discount State
+const cartDiscountType = ref<'NONE' | 'PERCENTAGE' | 'FIXED_AMOUNT'>('NONE');
+const cartDiscountValue = ref<number>(0);
+const cartDiscountReason = ref<string>('');
+const showCartDiscountModal = ref<boolean>(false);
+const tempCartDiscountType = ref<'PERCENTAGE' | 'FIXED_AMOUNT'>('PERCENTAGE');
+const tempCartDiscountValue = ref<number>(0);
+const tempCartDiscountReason = ref<string>('');
+
+// Line-Level Discount State
+const selectedCartItemForDiscount = ref<(CartItem & { isWholesale?: boolean }) | null>(null);
+const showLineDiscountModal = ref<boolean>(false);
+const tempLineDiscountType = ref<'PERCENTAGE' | 'FIXED_AMOUNT'>('PERCENTAGE');
+const tempLineDiscountValue = ref<number>(0);
+
+// Supervisor Authorization & Maker-Checker State
+const showSupervisorModal = ref<boolean>(false);
+const supervisors = ref<AppUser[]>([]);
+const selectedSupervisorId = ref<string>('');
+const enteredPin = ref<string>('');
+const isSubmittingSale = ref<boolean>(false);
+const maxCashierDiscountPercent = ref<number>(5);
 
 const cart = ref<(CartItem & { isWholesale?: boolean })[]>([]);
 
@@ -506,6 +1023,14 @@ const getItemPrice = (item: CartItem & { isWholesale?: boolean }) => {
 
 const togglePriceType = (item: CartItem & { isWholesale?: boolean }) => {
   item.isWholesale = !item.isWholesale;
+  if (item.hasPredefinedDiscount && item.discountPercent) {
+    const newBase = getItemPrice(item);
+    if (item.discountType === 'PERCENTAGE') {
+      item.discount = (newBase * item.discountPercent) / 100;
+    } else {
+      item.discount = Math.min(newBase, item.discount);
+    }
+  }
 };
 const showStockModal = ref(false);
 const stockModalTitle = ref('');
@@ -605,6 +1130,12 @@ onMounted(() => {
   if (vm.userRole.value === 'CASHIER') {
     vm.fetchCurrentShift();
   }
+  loadSupervisorData();
+  window.addEventListener('keydown', handleKeydown);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown);
 });
 
 const handleBarcodeScan = (scannedCode: string) => {
@@ -681,7 +1212,40 @@ const addProductToCart = (product: Product) => {
     }
     existing.quantity = Number((existing.quantity + step).toFixed(2));
   } else {
-    cart.value.push({ product, quantity: 1, discount: 0 });
+    // Check if product has an active preset promotional discount
+    const hasPreset = !!(product.hasPredefinedDiscount && product.discountValue && Number(product.discountValue) > 0);
+    let itemDiscount = 0;
+    let itemDiscountPercent = 0;
+    let itemDiscountType: 'PERCENTAGE' | 'FIXED_AMOUNT' = 'PERCENTAGE';
+    let label = '';
+
+    if (hasPreset) {
+      const basePrice = product.price;
+      const rate = Number(product.discountValue) || 0;
+      if (product.discountType === 'FIXED' || (product.discountType as any) === 'FIXED_AMOUNT') {
+        itemDiscountType = 'FIXED_AMOUNT';
+        itemDiscount = Math.min(basePrice, rate);
+        itemDiscountPercent = basePrice > 0 ? Number(((itemDiscount / basePrice) * 100).toFixed(1)) : 0;
+        label = `Preset: -${formatCurrencyWithoutSymbol(itemDiscount, currency.value)}`;
+      } else {
+        itemDiscountType = 'PERCENTAGE';
+        itemDiscountPercent = Math.min(100, Math.max(0, rate));
+        itemDiscount = (basePrice * itemDiscountPercent) / 100;
+        label = `Preset: -${itemDiscountPercent}%`;
+      }
+    }
+
+    cart.value.push({
+      product,
+      quantity: 1,
+      discount: itemDiscount,
+      discountPercent: itemDiscountPercent,
+      discountType: itemDiscountType,
+      discountAmount: itemDiscount,
+      hasPredefinedDiscount: hasPreset,
+      predefinedDiscountLabel: label,
+      predefinedDiscountName: product.discountRuleName || 'Preset Promotion'
+    });
   }
 };
 
@@ -718,22 +1282,270 @@ const removeLineItem = (productId: string) => {
 
 const cartItemsCount = computed(() => cart.value.reduce((ac, it) => ac + it.quantity, 0));
 
-const subtotal = computed(() => {
+// 1. Gross subtotal of all items before any discounts
+const grossSubtotal = computed(() => {
   return cart.value.reduce((acc, item) => acc + (getItemPrice(item) * item.quantity), 0);
 });
 
+// 2. Line discounts sum
+const lineDiscountTotal = computed(() => {
+  return cart.value.reduce((acc, item) => acc + ((item.discount || 0) * item.quantity), 0);
+});
+
+// 3. Subtotal after line discounts
+const subtotalAfterLineDiscounts = computed(() => {
+  return Math.max(0, grossSubtotal.value - lineDiscountTotal.value);
+});
+
+// 4. Cart-level discount sum (compound: applied sequentially onto subtotalAfterLineDiscounts)
+const cartDiscountTotal = computed(() => {
+  const val = Number(cartDiscountValue.value) || 0;
+  if (cartDiscountType.value === 'PERCENTAGE' && val > 0) {
+    return (subtotalAfterLineDiscounts.value * Math.min(100, Math.max(0, val))) / 100;
+  } else if (cartDiscountType.value === 'FIXED_AMOUNT' && val > 0) {
+    return Math.min(val, subtotalAfterLineDiscounts.value);
+  }
+  return 0;
+});
+
+// 5. Total combined discount
 const discount = computed(() => {
-  return cart.value.reduce((acc, item) => acc + (item.discount * item.quantity), 0);
+  return lineDiscountTotal.value + cartDiscountTotal.value;
 });
 
-const tax = computed(() => {
-  const taxableAmount = Math.max(0, subtotal.value - discount.value);
-  return (taxableAmount * 0.18) / 1.18;
+// 6. Subtotal displayed (grossSubtotal)
+const subtotal = computed(() => {
+  return grossSubtotal.value;
 });
 
+// 7. Net total payable
 const total = computed(() => {
-  return Math.max(0, subtotal.value - discount.value);
+  return Math.max(0, subtotalAfterLineDiscounts.value - cartDiscountTotal.value);
 });
+
+// 8. Tax VAT
+const tax = computed(() => {
+  return (total.value * 0.18) / 1.18;
+});
+
+// 9. Effective overall discount %
+const effectiveDiscountPercent = computed(() => {
+  if (grossSubtotal.value <= 0) return 0;
+  return (discount.value / grossSubtotal.value) * 100;
+});
+
+// 10. Below-cost check
+const hasBelowCostItems = computed(() => {
+  const cartRatio = subtotalAfterLineDiscounts.value > 0 ? (cartDiscountTotal.value / subtotalAfterLineDiscounts.value) : 0;
+  return cart.value.some(item => {
+    const cost = item.product.cost || 0;
+    if (cost <= 0) return false;
+    const lineNetUnit = Math.max(0, getItemPrice(item) - (item.discount || 0));
+    const effectiveNetUnit = lineNetUnit * (1 - cartRatio);
+    return effectiveNetUnit < cost;
+  });
+});
+
+// Line Discount Handlers
+const handlePresetDiscountClick = (item: CartItem & { isWholesale?: boolean }) => {
+  showToast(`Preset Promotion: "${item.predefinedDiscountName || 'Product Discount'}" (${item.predefinedDiscountLabel}). This discount was pre-approved by store management and cannot be modified at checkout.`, 'info');
+};
+
+const openLineDiscountModal = (item: CartItem & { isWholesale?: boolean }) => {
+  if (item.hasPredefinedDiscount) {
+    handlePresetDiscountClick(item);
+    return;
+  }
+  selectedCartItemForDiscount.value = item;
+  tempLineDiscountType.value = item.discountType || 'PERCENTAGE';
+  if (tempLineDiscountType.value === 'PERCENTAGE') {
+    tempLineDiscountValue.value = item.discountPercent || (item.discount > 0 && getItemPrice(item) > 0 ? Number(((item.discount / getItemPrice(item)) * 100).toFixed(1)) : 0);
+  } else {
+    tempLineDiscountValue.value = item.discount || 0;
+  }
+  showLineDiscountModal.value = true;
+};
+
+const previewLineDiscountAmount = computed(() => {
+  if (!selectedCartItemForDiscount.value) return 0;
+  const basePrice = getItemPrice(selectedCartItemForDiscount.value);
+  const val = Number(tempLineDiscountValue.value) || 0;
+  if (tempLineDiscountType.value === 'PERCENTAGE') {
+    return (basePrice * Math.min(100, Math.max(0, val))) / 100;
+  }
+  return Math.min(basePrice, Math.max(0, val));
+});
+
+const previewLineNetPrice = computed(() => {
+  if (!selectedCartItemForDiscount.value) return 0;
+  const basePrice = getItemPrice(selectedCartItemForDiscount.value);
+  return Math.max(0, basePrice - previewLineDiscountAmount.value);
+});
+
+const applyLineDiscount = () => {
+  if (!selectedCartItemForDiscount.value) return;
+  const item = selectedCartItemForDiscount.value;
+  const basePrice = getItemPrice(item);
+  const val = Number(tempLineDiscountValue.value) || 0;
+
+  if (val <= 0) {
+    item.discount = 0;
+    item.discountPercent = 0;
+    item.discountType = 'PERCENTAGE';
+  } else if (tempLineDiscountType.value === 'PERCENTAGE') {
+    item.discountPercent = Math.min(100, Math.max(0, val));
+    item.discount = (basePrice * item.discountPercent) / 100;
+    item.discountType = 'PERCENTAGE';
+  } else {
+    item.discount = Math.min(basePrice, Math.max(0, val));
+    item.discountPercent = basePrice > 0 ? (item.discount / basePrice) * 100 : 0;
+    item.discountType = 'FIXED_AMOUNT';
+  }
+  showLineDiscountModal.value = false;
+};
+
+const clearLineDiscount = () => {
+  if (!selectedCartItemForDiscount.value) return;
+  selectedCartItemForDiscount.value.discount = 0;
+  selectedCartItemForDiscount.value.discountPercent = 0;
+  selectedCartItemForDiscount.value.discountType = 'PERCENTAGE';
+  showLineDiscountModal.value = false;
+};
+
+// Cart Discount Handlers
+const openCartDiscountModal = () => {
+  tempCartDiscountType.value = cartDiscountType.value === 'FIXED_AMOUNT' ? 'FIXED_AMOUNT' : 'PERCENTAGE';
+  tempCartDiscountValue.value = cartDiscountValue.value;
+  tempCartDiscountReason.value = cartDiscountReason.value;
+  showCartDiscountModal.value = true;
+};
+
+const previewCartDiscountAmount = computed(() => {
+  const val = Number(tempCartDiscountValue.value) || 0;
+  if (tempCartDiscountType.value === 'PERCENTAGE') {
+    return (subtotalAfterLineDiscounts.value * Math.min(100, Math.max(0, val))) / 100;
+  }
+  return Math.min(subtotalAfterLineDiscounts.value, Math.max(0, val));
+});
+
+const previewCartNetTotal = computed(() => {
+  return Math.max(0, subtotalAfterLineDiscounts.value - previewCartDiscountAmount.value);
+});
+
+const applyCartDiscount = () => {
+  const val = Number(tempCartDiscountValue.value) || 0;
+  if (val <= 0) {
+    cartDiscountType.value = 'NONE';
+    cartDiscountValue.value = 0;
+    cartDiscountReason.value = '';
+  } else {
+    cartDiscountType.value = tempCartDiscountType.value;
+    cartDiscountValue.value = val;
+    cartDiscountReason.value = tempCartDiscountReason.value;
+  }
+  showCartDiscountModal.value = false;
+};
+
+const clearCartDiscount = () => {
+  cartDiscountType.value = 'NONE';
+  cartDiscountValue.value = 0;
+  cartDiscountReason.value = '';
+  showCartDiscountModal.value = false;
+};
+
+// Supervisor Authorization & Maker-Checker Handlers
+const eligibleSupervisors = computed(() => {
+  if (hasBelowCostItems.value) {
+    return supervisors.value.filter(s => s.role === 'ADMIN' || s.role === 'SUPER_ADMIN');
+  }
+  return supervisors.value.filter(s => s.role === 'ADMIN' || s.role === 'SUPER_ADMIN' || s.role === 'MANAGER');
+});
+
+const isApprovalRequired = computed(() => {
+  if (vm.userRole.value === 'ADMIN' || (vm.userRole.value as any) === 'SUPER_ADMIN') {
+    return false;
+  }
+  if (hasBelowCostItems.value) {
+    return true;
+  }
+  if (vm.userRole.value === 'CASHIER' && effectiveDiscountPercent.value > maxCashierDiscountPercent.value) {
+    return true;
+  }
+  return false;
+});
+
+const appendPinDigit = (digit: string) => {
+  if (enteredPin.value.length < 4) {
+    enteredPin.value += digit;
+  }
+};
+
+const clearPin = () => {
+  enteredPin.value = '';
+};
+
+const backspacePin = () => {
+  if (enteredPin.value.length > 0) {
+    enteredPin.value = enteredPin.value.slice(0, -1);
+  }
+};
+
+const closeSupervisorModal = () => {
+  showSupervisorModal.value = false;
+  enteredPin.value = '';
+};
+
+const handleAuthorizeAndComplete = async () => {
+  if (enteredPin.value.length !== 4 || !selectedSupervisorId.value) return;
+  await executeSale({
+    supervisorId: selectedSupervisorId.value,
+    pin: enteredPin.value
+  });
+};
+
+const handleParkForRemoteApproval = async () => {
+  await executeSale(null);
+};
+
+const loadSupervisorData = async () => {
+  const storeId = localStorage.getItem('storeId');
+  const branchId = localStorage.getItem('branchId');
+  if (storeId) {
+    try {
+      await userVm.fetchUsers(storeId, branchId || undefined);
+      supervisors.value = (userVm.users.value || []).filter(u => 
+        (u.role === 'ADMIN' || u.role === 'SUPER_ADMIN' || u.role === 'MANAGER') && (u.hasSupervisorPin || u.active !== false)
+      );
+      if (supervisors.value.length > 0 && !selectedSupervisorId.value && supervisors.value[0]) {
+        selectedSupervisorId.value = supervisors.value[0].id;
+      }
+    } catch (_) {}
+  }
+  if (branchId) {
+    try {
+      const policies = await makerCheckerService.getPolicies(branchId);
+      const discPolicy = policies.find(p => p.actionType === 'SALE_DISCOUNT');
+      if (discPolicy && discPolicy.maxCashierDiscountPercent !== undefined && discPolicy.maxCashierDiscountPercent !== null) {
+        maxCashierDiscountPercent.value = Number(discPolicy.maxCashierDiscountPercent);
+      }
+    } catch (_) {}
+  }
+};
+
+const handleKeydown = (e: KeyboardEvent) => {
+  if (!showSupervisorModal.value) return;
+  if (e.key >= '0' && e.key <= '9') {
+    appendPinDigit(e.key);
+  } else if (e.key === 'Backspace') {
+    backspacePin();
+  } else if (e.key === 'Escape') {
+    closeSupervisorModal();
+  } else if (e.key === 'Enter') {
+    if (enteredPin.value.length === 4 && selectedSupervisorId.value && !isSubmittingSale.value) {
+      handleAuthorizeAndComplete();
+    }
+  }
+};
 
 const cashReceivedValueTransformed = computed(() => {
   const parsed = parseFloat(customCashInput.value) || 0;
@@ -795,39 +1607,81 @@ const handleCompleteSale = () => {
     return;
   }
 
-  const finalItems: CartItem[] = cart.value.map(item => {
-    const activePrice = getItemPrice(item);
-    return {
-      product: {
-        ...item.product,
-        price: activePrice
-      },
-      quantity: item.quantity,
-      discount: item.discount
+  if (isApprovalRequired.value) {
+    enteredPin.value = '';
+    if (eligibleSupervisors.value.length > 0 && !selectedSupervisorId.value && eligibleSupervisors.value[0]) {
+      selectedSupervisorId.value = eligibleSupervisors.value[0].id;
+    }
+    showSupervisorModal.value = true;
+    return;
+  }
+
+  executeSale(null);
+};
+
+const executeSale = async (supervisorAuth: { supervisorId: string; pin: string } | null) => {
+  isSubmittingSale.value = true;
+  try {
+    const finalItems: CartItem[] = cart.value.map(item => {
+      const activePrice = getItemPrice(item);
+      return {
+        product: {
+          ...item.product,
+          price: activePrice
+        },
+        quantity: item.quantity,
+        discount: item.discount,
+        discountPercent: item.discountPercent,
+        discountType: item.discountType || 'PERCENTAGE',
+        discountAmount: item.discount,
+        isWholesale: item.isWholesale,
+        hasPredefinedDiscount: item.hasPredefinedDiscount,
+        predefinedDiscountLabel: item.predefinedDiscountLabel,
+        predefinedDiscountName: item.predefinedDiscountName
+      };
+    });
+
+    const orderData: Transaction = {
+      id: `RC-${Math.floor(10000 + Math.random() * 90000)}`,
+      date: new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) + `, ${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })}`,
+      items: finalItems,
+      subtotal: grossSubtotal.value,
+      discount: discount.value,
+      tax: tax.value,
+      total: total.value,
+      paymentMethod: paymentMethod.value,
+      amountReceived: paymentMethod.value === 'On Credit' ? 0 : cashReceivedValueTransformed.value,
+      changeDue: paymentMethod.value === 'On Credit' ? 0 : changeDue.value,
+      customerId: paymentMethod.value === 'On Credit' ? selectedCustomer.value?.id : undefined,
+      customerName: paymentMethod.value === 'On Credit' ? (selectedCustomer.value?.displayName || selectedCustomer.value?.companyName || selectedCustomer.value?.firstName) : undefined,
+      cartDiscountType: cartDiscountType.value,
+      cartDiscountRate: cartDiscountValue.value,
+      discountReason: cartDiscountReason.value || undefined,
+      supervisorAuth: supervisorAuth || undefined,
+      refCode: paymentMethod.value === 'M-Pesa' 
+        ? `RK${Math.floor(10 + Math.random() * 89)}ZLQ${Math.floor(10 + Math.random() * 89)}M`
+        : paymentMethod.value === 'On Credit'
+          ? `CR-${Math.floor(100000 + Math.random() * 900000)}`
+          : undefined
     };
-  });
 
-  const orderData: Transaction = {
-    id: `RC-${Math.floor(10000 + Math.random() * 90000)}`,
-    date: new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) + `, ${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })}`,
-    items: finalItems,
-    subtotal: subtotal.value,
-    discount: discount.value,
-    tax: tax.value,
-    total: total.value,
-    paymentMethod: paymentMethod.value,
-    amountReceived: paymentMethod.value === 'On Credit' ? 0 : cashReceivedValueTransformed.value,
-    changeDue: paymentMethod.value === 'On Credit' ? 0 : changeDue.value,
-    customerId: paymentMethod.value === 'On Credit' ? selectedCustomer.value?.id : undefined,
-    customerName: paymentMethod.value === 'On Credit' ? (selectedCustomer.value?.displayName || selectedCustomer.value?.companyName || selectedCustomer.value?.firstName) : undefined,
-    refCode: paymentMethod.value === 'M-Pesa' 
-      ? `RK${Math.floor(10 + Math.random() * 89)}ZLQ${Math.floor(10 + Math.random() * 89)}M`
-      : paymentMethod.value === 'On Credit'
-        ? `CR-${Math.floor(100000 + Math.random() * 900000)}`
-        : undefined
-  };
-
-  vm.handleTransactionCompleted(orderData);
+    const res: any = await vm.handleTransactionCompleted(orderData);
+    if (res && res.parked) {
+      cart.value = [];
+      cartDiscountType.value = 'NONE';
+      cartDiscountValue.value = 0;
+      cartDiscountReason.value = '';
+      showSupervisorModal.value = false;
+      enteredPin.value = '';
+    } else {
+      showSupervisorModal.value = false;
+      enteredPin.value = '';
+    }
+  } catch (err: any) {
+    enteredPin.value = '';
+  } finally {
+    isSubmittingSale.value = false;
+  }
 };
 
 const handleHold = () => {

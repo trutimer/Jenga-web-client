@@ -170,6 +170,21 @@ export function useUserViewModel() {
     }
   };
 
+  const setSupervisorPin = async (userId: string, pin: string): Promise<boolean> => {
+    isLoading.value = true;
+    try {
+      await api.put(`/api/users/${userId}/supervisor-pin`, { pin });
+      showToast('Supervisor PIN updated successfully', 'success');
+      return true;
+    } catch (err: any) {
+      console.error('Failed to set supervisor PIN:', err);
+      showToast('Failed to set supervisor PIN: ' + (err.message || 'Server error'), 'error');
+      return false;
+    } finally {
+      isLoading.value = false;
+    }
+  };
+
   return {
     users,
     branches,
@@ -185,6 +200,7 @@ export function useUserViewModel() {
     createUser,
     blockUser,
     unblockUser,
-    deleteUser
+    deleteUser,
+    setSupervisorPin
   };
 }

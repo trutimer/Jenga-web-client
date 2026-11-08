@@ -387,7 +387,15 @@ export function useAppViewModel() {
             totalStoreStock: p.totalStoreStock !== undefined ? Number(p.totalStoreStock) : stockNum,
             locationStock: p.locationStock !== undefined ? Number(p.locationStock) : undefined,
             storeBranchId: p.storeBranchId,
-            storeId: p.storeId
+            storeId: p.storeId,
+            hasBranchOverride: p.hasBranchOverride ?? false,
+            storeDefaultPrice: p.storeDefaultPrice !== undefined ? Number(p.storeDefaultPrice) : undefined,
+            storeDefaultWholesalePrice: p.storeDefaultWholesalePrice !== undefined ? Number(p.storeDefaultWholesalePrice) : undefined,
+            hasPredefinedDiscount: !!(p.hasPredefinedDiscount || (p.discountValue && Number(p.discountValue) > 0) || (p.predefinedDiscountValue && Number(p.predefinedDiscountValue) > 0)),
+            discountType: p.discountType || p.predefinedDiscountType || 'PERCENTAGE',
+            discountValue: p.discountValue !== undefined && p.discountValue !== null ? Number(p.discountValue) : (p.predefinedDiscountValue !== undefined && p.predefinedDiscountValue !== null ? Number(p.predefinedDiscountValue) : undefined),
+            discountRuleId: p.discountRuleId || p.predefinedDiscountRuleId || undefined,
+            discountRuleName: p.discountRuleName || p.predefinedDiscountRuleName || undefined
           };
         });
         products.value = mappedProducts;
@@ -1013,30 +1021,59 @@ export function useAppViewModel() {
     else if (txn.paymentMethod === 'On Credit' || txn.paymentMethod === 'CREDIT') pm = 'CREDIT';
 
     const items = txn.items.map((item) => {
-      const discountPercent =
-        item.product.price > 0 ? ((item.discount || 0) / item.product.price) * 100 : 0;
+      const activePrice = item.product.price;
+      let discountPercent = item.discountPercent ?? 0;
+      let discountAmount = item.discountAmount ?? item.discount ?? 0;
+      if (item.discountType === 'FIXED_AMOUNT') {
+        discountAmount = item.discount;
+        discountPercent = activePrice > 0 ? (discountAmount / activePrice) * 100 : 0;
+      } else if (item.discountPercent !== undefined && item.discountPercent > 0) {
+        discountPercent = item.discountPercent;
+        discountAmount = (activePrice * discountPercent) / 100;
+      } else if (item.discount > 0 && activePrice > 0) {
+        discountPercent = (item.discount / activePrice) * 100;
+      }
+
       return {
         productId: item.product.id,
         quantity: item.quantity,
-        unitPrice: item.product.price,
+        unitPrice: activePrice,
+        discountType: item.discountType || 'PERCENTAGE',
         discountPercent: Number(discountPercent.toFixed(2)),
+        discountAmount: Number(discountAmount.toFixed(2)),
+        isWholesale: item.isWholesale ?? false
       };
     });
 
     try {
-      const createdSale = await api.post<any>('/api/sales', {
+      const payload: any = {
         storeBranchId: branchId,
         cashierId,
         paymentMethod: pm,
         customerId: txn.customerId || undefined,
+        cartDiscountType: txn.cartDiscountType || 'NONE',
+        cartDiscountRate: txn.cartDiscountRate || 0,
+        discountReason: txn.discountReason || undefined,
         items,
-      });
+      };
+
+      if (txn.supervisorAuth) {
+        payload.supervisorAuth = txn.supervisorAuth;
+      }
+
+      const createdSale = await api.post<any>('/api/sales', payload);
+
+      // Check if parked for Maker-Checker approval
+      if (createdSale && createdSale.status === 'PENDING_APPROVAL') {
+        fetchProducts().catch(() => {});
+        showToast(createdSale.message || `Sale parked for Store Manager approval (Req #${createdSale.requestNumber || createdSale.saleId?.slice(0, 8)}). Stock held.`, 'info');
+        return { parked: true, ...createdSale };
+      }
 
       // Non-blocking background refetches (allows 1ms UI response)
       fetchProducts().catch(() => {});
       fetchSalesHistory().catch(() => {});
       fetchCurrentShift().catch(() => {});
-
 
       const receiptTxn: Transaction = {
         id: createdSale.id,
@@ -1048,8 +1085,8 @@ export function useAppViewModel() {
             })
           : txn.date,
         items: txn.items,
-        subtotal: Number(createdSale.totalAmount) || txn.subtotal,
-        discount: txn.discount,
+        subtotal: Number(createdSale.grossAmount || createdSale.totalAmount) || txn.subtotal,
+        discount: Number(createdSale.totalDiscountAmount) || txn.discount,
         tax: (Number(createdSale.totalAmount) * 0.18) / 1.18 || txn.tax,
         total: Number(createdSale.totalAmount) || txn.total,
         paymentMethod: txn.paymentMethod,
@@ -1060,8 +1097,10 @@ export function useAppViewModel() {
 
       lastTransaction.value = receiptTxn;
       router.push('/receipt');
+      return { success: true, sale: createdSale };
     } catch (err: any) {
       showToast('Failed to save transaction to backend: ' + (err.message || err), 'error');
+      throw err;
     }
   };
 
