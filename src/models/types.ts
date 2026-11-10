@@ -1194,6 +1194,9 @@ export interface PurchaseOrderItem {
   isWholesale?: boolean;
   conversionFactor?: number;
   notes?: string;
+  quantityOrderedPieces?: number;
+  quantityReceivedPieces?: number;
+  remainingPieces?: number;
 }
 
 export interface PurchaseOrder {
@@ -1253,7 +1256,10 @@ export interface PurchaseOrderUpdateRequest {
 
 export interface PurchaseOrderReceiveItem {
   productId: string;
-  receivedQuantity: number;
+  receivedQuantity?: number;
+  receivedPacks?: number;
+  receivedPieces?: number;
+  totalPieces?: number;
 }
 
 export interface PurchaseOrderReceiveRequest {

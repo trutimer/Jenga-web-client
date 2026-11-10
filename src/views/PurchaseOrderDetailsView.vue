@@ -405,16 +405,16 @@
                 <!-- Received Qty -->
                 <td class="p-3.5 text-center font-mono font-bold text-emerald-700">
                   <div>{{ item.quantityReceived || 0 }} {{ item.isWholesale && (item.conversionFactor || 1) > 1 ? 'packs' : 'pcs' }}</div>
-                  <div v-if="item.isWholesale && (item.conversionFactor || 1) > 1 && (item.quantityReceived || 0) > 0" class="text-[10px] font-normal text-emerald-600/80">
-                    ({{ (item.quantityReceived || 0) * (item.conversionFactor || 1) }} pcs)
+                  <div v-if="item.isWholesale && (item.conversionFactor || 1) > 1 && ((item.quantityReceivedPieces != null ? item.quantityReceivedPieces : item.quantityReceived) || 0) > 0" class="text-[10px] font-normal text-emerald-600/80">
+                    ({{ item.quantityReceivedPieces != null ? item.quantityReceivedPieces : ((item.quantityReceived || 0) * (item.conversionFactor || 1)) }} pcs)
                   </div>
                 </td>
 
                 <!-- Remaining Qty -->
-                <td class="p-3.5 text-center font-mono font-bold" :class="item.remainingQuantity > 0 ? 'text-amber-700' : 'text-outline'">
+                <td class="p-3.5 text-center font-mono font-bold" :class="((item.remainingPieces != null ? item.remainingPieces : item.remainingQuantity) || 0) > 0 ? 'text-amber-700' : 'text-outline'">
                   <div>{{ item.remainingQuantity !== undefined ? item.remainingQuantity : (item.quantityOrdered - (item.quantityReceived || 0)) }} {{ item.isWholesale && (item.conversionFactor || 1) > 1 ? 'packs' : 'pcs' }}</div>
                   <div v-if="item.isWholesale && (item.conversionFactor || 1) > 1" class="text-[10px] font-normal text-outline">
-                    ({{ (item.remainingQuantity !== undefined ? item.remainingQuantity : (item.quantityOrdered - (item.quantityReceived || 0))) * (item.conversionFactor || 1) }} pcs)
+                    ({{ item.remainingPieces != null ? item.remainingPieces : ((item.remainingQuantity !== undefined ? item.remainingQuantity : (item.quantityOrdered - (item.quantityReceived || 0))) * (item.conversionFactor || 1)) }} pcs)
                   </div>
                 </td>
 
@@ -426,13 +426,13 @@
                 <!-- Line Fulfillment Status -->
                 <td class="p-3.5 text-center">
                   <span 
-                    v-if="(item.quantityReceived || 0) >= item.quantityOrdered"
+                    v-if="(item.quantityReceivedPieces != null ? item.quantityReceivedPieces >= (item.quantityOrderedPieces || (item.quantityOrdered * (item.conversionFactor || 1))) : (item.quantityReceived || 0) >= item.quantityOrdered)"
                     class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 uppercase"
                   >
                     Fulfilled
                   </span>
                   <span 
-                    v-else-if="(item.quantityReceived || 0) > 0"
+                    v-else-if="(item.quantityReceivedPieces != null ? item.quantityReceivedPieces > 0 : (item.quantityReceived || 0) > 0)"
                     class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/10 text-purple-700 border border-purple-500/20 uppercase"
                   >
                     Partial
@@ -470,11 +470,11 @@
             </button>
           </div>
 
-          <div class="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+          <div class="space-y-3 max-h-[420px] overflow-y-auto pr-1">
             <div 
               v-for="item in receiveItemsState" 
               :key="item.productId"
-              class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/60 flex items-center justify-between gap-3 text-xs"
+              class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
             >
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2">
@@ -484,22 +484,77 @@
                     class="px-1.5 py-0.5 rounded text-[10px] bg-primary/10 text-primary font-bold inline-flex items-center gap-0.5 shrink-0"
                   >
                     Wholesale
-                    <span v-if="(item.conversionFactor || 1) > 1" class="font-mono text-[9px]">(x{{ item.conversionFactor }})</span>
+                    <span v-if="(item.conversionFactor || 1) > 1" class="font-mono text-[9px]">(1 pack = {{ item.conversionFactor }} pcs)</span>
                   </span>
                 </div>
-                <span class="text-[11px] text-outline font-mono">
-                  Ordered: {{ item.ordered }} {{ item.isWholesale && (item.conversionFactor || 1) > 1 ? 'packs' : 'pcs' }} • Received: {{ item.alreadyReceived }} • Remaining: {{ item.remaining }}
-                </span>
-                <span 
-                  v-if="item.isWholesale && (item.conversionFactor || 1) > 1 && item.receiveNow > 0" 
-                  class="block text-[11px] text-emerald-600 font-semibold mt-0.5"
-                >
-                  &rarr; Adds {{ item.receiveNow * (item.conversionFactor || 1) }} pcs to stock inventory
-                </span>
+
+                <div class="text-[11px] text-outline font-mono mt-0.5">
+                  <template v-if="item.isWholesale && (item.conversionFactor || 1) > 1">
+                    Ordered: <span class="font-bold text-on-surface">{{ item.ordered }} pk ({{ item.orderedPieces }} pcs)</span> • 
+                    Received: <span class="text-emerald-700 font-bold">{{ item.alreadyReceivedPieces }} pcs</span> • 
+                    Remaining: <span class="text-primary font-bold">{{ item.remainingPieces }} pcs</span>
+                  </template>
+                  <template v-else>
+                    Ordered: <span class="font-bold text-on-surface">{{ item.ordered }} pcs</span> • 
+                    Received: <span class="text-emerald-700 font-bold">{{ item.alreadyReceived }} pcs</span> • 
+                    Remaining: <span class="text-primary font-bold">{{ item.remaining }} pcs</span>
+                  </template>
+                </div>
+
+                <!-- Feedback on stock increment & variance -->
+                <div v-if="getItemReceivePieces(item) > 0" class="mt-1">
+                  <span 
+                    v-if="getItemReceivePieces(item) > item.remainingPieces" 
+                    class="text-[11px] text-error font-bold block"
+                  >
+                    &times; Exceeds remaining quantity (max {{ item.remainingPieces }} pcs)
+                  </span>
+                  <span 
+                    v-else 
+                    class="text-[11px] text-emerald-600 font-semibold block"
+                  >
+                    &rarr; Adds <strong class="underline font-bold">{{ getItemReceivePieces(item) }} pcs</strong> to stock inventory
+                    <span v-if="item.isWholesale && (item.conversionFactor || 1) > 1" class="text-[10px] text-outline font-normal ml-1">
+                      ({{ item.receiveNowPacks || 0 }} pk + {{ item.receiveNowPieces || 0 }} pcs)
+                    </span>
+                  </span>
+                </div>
               </div>
 
               <!-- Input for Receiving Quantity -->
-              <div class="flex items-center gap-2 shrink-0">
+              <!-- Wholesale: Packs + Loose Pieces dual input -->
+              <div v-if="item.isWholesale && (item.conversionFactor || 1) > 1" class="flex items-center gap-2 shrink-0 bg-surface-container-lowest p-2 rounded-xl border border-outline-variant/60">
+                <div class="flex flex-col items-center">
+                  <span class="text-[9.5px] uppercase font-bold text-outline">Packs</span>
+                  <input 
+                    type="number"
+                    v-model.number="item.receiveNowPacks"
+                    min="0"
+                    :max="Math.ceil(item.remainingPieces / (item.conversionFactor || 1))"
+                    class="w-16 text-center font-mono font-bold text-xs bg-surface-container-low border border-outline-variant rounded-lg py-1 px-1.5 outline-none focus:border-primary text-on-surface"
+                    :class="{ 'border-error text-error': getItemReceivePieces(item) > item.remainingPieces }"
+                    placeholder="0"
+                  />
+                </div>
+
+                <span class="text-sm font-bold text-outline pt-3.5">+</span>
+
+                <div class="flex flex-col items-center">
+                  <span class="text-[9.5px] uppercase font-bold text-outline">Loose Pcs</span>
+                  <input 
+                    type="number"
+                    v-model.number="item.receiveNowPieces"
+                    min="0"
+                    :max="item.remainingPieces"
+                    class="w-16 text-center font-mono font-bold text-xs bg-surface-container-low border border-outline-variant rounded-lg py-1 px-1.5 outline-none focus:border-primary text-on-surface"
+                    :class="{ 'border-error text-error': getItemReceivePieces(item) > item.remainingPieces }"
+                    placeholder="0"
+                  />
+                </div>
+              </div>
+
+              <!-- Standard Item: Single quantity input -->
+              <div v-else class="flex items-center gap-2 shrink-0">
                 <span class="text-[11px] font-bold text-on-surface-variant">Receive Now:</span>
                 <input 
                   type="number"
@@ -507,8 +562,9 @@
                   min="0"
                   :max="item.remaining"
                   class="w-20 text-center font-mono font-bold text-xs bg-surface-container-lowest border border-outline-variant rounded-lg py-1.5 px-2 outline-none focus:border-primary text-on-surface"
+                  :class="{ 'border-error text-error': (item.receiveNow || 0) > item.remaining }"
                 />
-                <span class="text-xs font-mono text-outline">{{ item.isWholesale && (item.conversionFactor || 1) > 1 ? 'packs' : 'pcs' }}</span>
+                <span class="text-xs font-mono text-outline">pcs</span>
               </div>
             </div>
           </div>
@@ -941,7 +997,7 @@ import { formatCurrency, formatCurrencyWithoutSymbol } from '../models/mockData'
 import { printPurchaseOrderVoucher } from '../utils/purchaseOrderVoucherGenerator';
 import Modal from '../components/common/Modal.vue';
 import JengaLoader from '../components/common/JengaLoader.vue';
-import type { PurchaseOrder, PurchaseOrderStatus } from '../models/types';
+import type { PurchaseOrder, PurchaseOrderStatus, PurchaseOrderReceiveItem } from '../models/types';
 import {
   ArrowLeft,
   RotateCw,
@@ -1024,6 +1080,11 @@ interface ReceiveItemRow {
   remaining: number;
   isWholesale?: boolean;
   conversionFactor?: number;
+  orderedPieces: number;
+  alreadyReceivedPieces: number;
+  remainingPieces: number;
+  receiveNowPacks: number;
+  receiveNowPieces: number;
   receiveNow: number;
 }
 const receiveItemsState = ref<ReceiveItemRow[]>([]);
@@ -1040,16 +1101,40 @@ const canUserApprove = computed(() => {
 
 const totalOrderedUnits = computed(() => {
   if (!po.value) return 0;
-  return po.value.items.reduce((sum, item) => sum + (Number(item.quantityOrdered) || 0), 0);
+  return po.value.items.reduce((sum, item) => {
+    if (item.quantityOrderedPieces != null) return sum + Number(item.quantityOrderedPieces);
+    const conv = item.isWholesale && (item.conversionFactor || 1) > 1 ? Number(item.conversionFactor) : 1;
+    return sum + (Number(item.quantityOrdered) || 0) * conv;
+  }, 0);
 });
 
 const totalReceivedUnits = computed(() => {
   if (!po.value) return 0;
-  return po.value.items.reduce((sum, item) => sum + (Number(item.quantityReceived) || 0), 0);
+  return po.value.items.reduce((sum, item) => {
+    if (item.quantityReceivedPieces != null) return sum + Number(item.quantityReceivedPieces);
+    const conv = item.isWholesale && (item.conversionFactor || 1) > 1 ? Number(item.conversionFactor) : 1;
+    return sum + (Number(item.quantityReceived) || 0) * conv;
+  }, 0);
 });
 
+const getItemReceivePieces = (item: ReceiveItemRow): number => {
+  if (item.isWholesale && (item.conversionFactor || 1) > 1) {
+    const packs = Math.max(0, Number(item.receiveNowPacks) || 0);
+    const pieces = Math.max(0, Number(item.receiveNowPieces) || 0);
+    return packs * (item.conversionFactor || 1) + pieces;
+  }
+  return Math.max(0, Number(item.receiveNow) || 0);
+};
+
 const hasValidReceiveQuantities = computed(() => {
-  return receiveItemsState.value.some(item => item.receiveNow > 0);
+  if (receiveItemsState.value.length === 0) return false;
+  let hasAny = false;
+  for (const item of receiveItemsState.value) {
+    const pieces = getItemReceivePieces(item);
+    if (pieces > item.remainingPieces) return false;
+    if (pieces > 0) hasAny = true;
+  }
+  return hasAny;
 });
 
 const getStatusBadgeClass = (status: PurchaseOrderStatus) => {
@@ -1093,9 +1178,26 @@ const fetchPoDetails = async () => {
 
     // Initialize receive items state
     receiveItemsState.value = data.items.map(item => {
+      const conv = item.isWholesale && (item.conversionFactor || 1) > 1 ? Number(item.conversionFactor) : 1;
       const ordered = Number(item.quantityOrdered) || 0;
       const already = Number(item.quantityReceived) || 0;
       const remaining = Math.max(0, ordered - already);
+
+      const orderedP = item.quantityOrderedPieces != null 
+        ? Number(item.quantityOrderedPieces) 
+        : (item.isWholesale && conv > 1 ? ordered * conv : ordered);
+
+      const alreadyP = item.quantityReceivedPieces != null 
+        ? Number(item.quantityReceivedPieces) 
+        : (item.isWholesale && conv > 1 ? already * conv : already);
+
+      const remainingP = item.remainingPieces != null 
+        ? Number(item.remainingPieces) 
+        : Math.max(0, orderedP - alreadyP);
+
+      const defaultPacks = (item.isWholesale && conv > 1) ? Math.floor(remainingP / conv) : 0;
+      const defaultLoose = (item.isWholesale && conv > 1) ? (remainingP % conv) : remainingP;
+
       return {
         productId: item.productId,
         productName: item.productName,
@@ -1103,8 +1205,13 @@ const fetchPoDetails = async () => {
         alreadyReceived: already,
         remaining,
         isWholesale: !!item.isWholesale,
-        conversionFactor: Number(item.conversionFactor) || 1,
-        receiveNow: remaining // default to receiving all remaining
+        conversionFactor: conv,
+        orderedPieces: orderedP,
+        alreadyReceivedPieces: alreadyP,
+        remainingPieces: remainingP,
+        receiveNowPacks: defaultPacks,
+        receiveNowPieces: defaultLoose,
+        receiveNow: remainingP
       };
     });
   } catch (err: any) {
@@ -1135,7 +1242,12 @@ const handleSubmitForApproval = async () => {
 
 const handleReceiveAllRemaining = () => {
   receiveItemsState.value.forEach(item => {
-    item.receiveNow = item.remaining;
+    if (item.isWholesale && (item.conversionFactor || 1) > 1) {
+      item.receiveNowPacks = Math.floor(item.remainingPieces / (item.conversionFactor || 1));
+      item.receiveNowPieces = item.remainingPieces % (item.conversionFactor || 1);
+    } else {
+      item.receiveNow = item.remainingPieces;
+    }
   });
 };
 
@@ -1143,12 +1255,27 @@ const handleConfirmReceive = async () => {
   if (!po.value) return;
   isProcessingAction.value = true;
   try {
-    const itemsToReceive = receiveItemsState.value
-      .filter(i => i.receiveNow > 0)
-      .map(i => ({
-        productId: i.productId,
-        receivedQuantity: i.receiveNow
-      }));
+    const itemsToReceive: PurchaseOrderReceiveItem[] = [];
+
+    for (const item of receiveItemsState.value) {
+      const pieces = getItemReceivePieces(item);
+      if (pieces > 0) {
+        if (item.isWholesale && (item.conversionFactor || 1) > 1) {
+          itemsToReceive.push({
+            productId: item.productId,
+            receivedPacks: Math.max(0, Number(item.receiveNowPacks) || 0),
+            receivedPieces: Math.max(0, Number(item.receiveNowPieces) || 0),
+            totalPieces: pieces
+          });
+        } else {
+          itemsToReceive.push({
+            productId: item.productId,
+            receivedQuantity: pieces,
+            totalPieces: pieces
+          });
+        }
+      }
+    }
 
     if (itemsToReceive.length === 0) {
       showToast('Please specify quantities to receive.', 'error');
