@@ -1,8 +1,8 @@
 {
-  "version": "4.5.0",
+  "version": "4.5.1",
   "downloadUrl": "/Jenga-Setup-Latest.exe",
   "windowsDownloadUrl": "/Jenga-Setup-Latest.exe",
   "macDownloadUrl": "/Jenga-Latest.dmg",
-  "releaseNotes": "Jenga POS v4.5.0: Receive individual goods for wholesale purchases in PO, pre-defined discounts per product, and web update notifications.",
-  "releaseDate": "2026-11-11"
+  "releaseNotes": "Jenga POS v4.5.1: Stock adjustment updates, UI toast enhancements, PO and inventory refinements, and web update notifications.",
+  "releaseDate": "2026-11-12"
 }
