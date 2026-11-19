@@ -6,7 +6,7 @@ export const isUpdateAvailable = ref(false);
 export const newVersionString = ref('');
 export const isDismissed = ref(false);
 
-const CURRENT_VERSION = (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '4.5.1')
+const CURRENT_VERSION = (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '4.6.0')
   .replace(/^v/i, '')
   .trim();
 
