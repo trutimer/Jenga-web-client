@@ -142,15 +142,20 @@ app.whenReady().then(() => {
 
   // ------------ Offline DB & Sync IPC Handlers ------------ //
 
-  ipcMain.handle('db:save-products', (_, { branchId, products }) => {
-    if (!branchId) return
-    db.saveBranchProducts(branchId, products)
-    return { success: true }
+  ipcMain.handle('db:save-products', (_, { branchId, products, clearExisting }) => {
+    if (!branchId) return { success: false }
+    const syncedAt = db.saveBranchProducts(branchId, products, clearExisting !== false)
+    return { success: true, syncedAt }
   })
 
   ipcMain.handle('db:get-products', (_, { branchId }) => {
     if (!branchId) return []
     return db.getBranchProducts(branchId)
+  })
+
+  ipcMain.handle('db:get-products-meta', (_, { branchId }) => {
+    if (!branchId) return { lastSyncedAt: null, count: 0 }
+    return db.getBranchProductsMeta(branchId)
   })
 
   ipcMain.handle('db:get-paginated-products', (_, { branchId, page, size, search }) => {

@@ -2,7 +2,6 @@ import { showToast } from './toastService';
 import { isJwtExpired, handleSessionExpired } from './authSession';
 import {
   isElectron,
-  cacheBranchProducts,
   getCachedBranchProducts,
   getCachedPaginatedProducts,
   cacheBranchCustomers,
@@ -20,6 +19,7 @@ export const BASE_URL = (import.meta.env.VITE_API_URL as string) || (import.meta
 
 export interface ApiOptions extends RequestInit {
   suppressToast?: boolean;
+  requireOnline?: boolean;
 }
 
 // Sync Base URL configuration to Electron Main Process background sync worker
@@ -91,21 +91,34 @@ export async function apiRequest<T = any>(
   }
 
   const method = (options.method || 'GET').toUpperCase();
+  const isSalePost = method === 'POST' && (endpoint === '/api/sales' || endpoint === '/api/v1/sales') && !endpoint.includes('/reverse');
+  let parsedBodyObj: any = null;
+  if (isSalePost && options.body && typeof options.body === 'string') {
+    try {
+      parsedBodyObj = JSON.parse(options.body);
+    } catch (_) {}
+  }
+  const requiresOnlineSale = Boolean(options.requireOnline || (isSalePost && parsedBodyObj?.supervisorAuth));
 
   // ------------ 1MS LOCAL-FIRST DESKTOP INTERCEPTORS ------------ //
   if (isElectron() && branchId) {
 
-    // A. ALWAYS process POS Checkout Sales POST locally first in 0ms (Local-First Sync Architecture)
-    if (method === 'POST' && (endpoint === '/api/sales' || endpoint === '/api/v1/sales') && !endpoint.includes('/reverse')) {
+    // A. Process normal POS Checkout Sales POST locally first in 0ms (Local-First Sync Architecture),
+    //    but NEVER intercept sales that require supervisor PIN or remote approval.
+    if (isSalePost && !requiresOnlineSale) {
       console.log('[Local-First API] Processing POS sale locally in 0ms...');
-      const bodyObj = options.body ? JSON.parse(options.body as string) : {};
+      const bodyObj = parsedBodyObj || (options.body ? JSON.parse(options.body as string) : {});
       const offlineRes = await processOfflineSale(bodyObj, branchId, token || '');
       return offlineRes as any;
     }
 
-
     // B. Instant 0ms Offline Shortcut for any endpoint if network is disconnected
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (requiresOnlineSale) {
+        const msg = 'Internet connection is required to verify supervisor PIN or submit discount approval.';
+        if (!options.suppressToast) showToast(msg, 'error');
+        throw new Error(msg);
+      }
       return handleOfflineFallback<T>(endpoint, options, branchId, token);
     }
   }
@@ -187,14 +200,12 @@ export async function apiRequest<T = any>(
 
     const data = await response.json();
 
-    // Cache products / customers / active shift in SQLite when online in Electron
+    // Cache customers / active shift in SQLite when online in Electron
+    // (Products catalog caching is managed authoritatively by useAppViewModel)
     if (isElectron() && branchId) {
       const cashierId = localStorage.getItem('userId') || localStorage.getItem('cashierId') || '';
       if (method === 'GET') {
-        if (endpoint.includes('/products')) {
-          const prods = Array.isArray(data) ? data : data?.content || [];
-          if (prods.length > 0) cacheBranchProducts(branchId, prods);
-        } else if (endpoint.includes('/customers')) {
+        if (endpoint.includes('/customers')) {
           const custs = Array.isArray(data) ? data : data?.content || [];
           if (custs.length > 0) cacheBranchCustomers(branchId, custs);
         } else if (endpoint.includes('/shifts') || endpoint.includes('/cashier-shifts')) {
@@ -237,7 +248,13 @@ export async function apiRequest<T = any>(
     if (timeoutId) clearTimeout(timeoutId);
 
     // If Network Error or Abort occurs in Electron Desktop mode, handle offline fallback
+    // (unless the sale requires online supervisor verification/approval)
     if (isElectron() && (err?.name === 'AbortError' || err instanceof TypeError || err.message?.includes('fetch') || err.message?.includes('NetworkError') || err.message?.includes('Failed to fetch') || err.message?.includes('aborted'))) {
+      if (requiresOnlineSale) {
+        const msg = 'Unable to reach server to verify supervisor authorization. Please check your connection and try again.';
+        if (!options.suppressToast) showToast(msg, 'error');
+        throw new Error(msg);
+      }
       return handleOfflineFallback<T>(endpoint, options, branchId, token);
     }
 
@@ -339,14 +356,16 @@ async function handleOfflineFallback<T>(
     if (endpoint.includes('/products')) {
       console.log('[Offline API] Querying products from local SQLite...');
       const urlObj = new URL(endpoint.startsWith('http') ? endpoint : `http://dummy.local${endpoint}`);
+      if (!endpoint.includes('page=') && !endpoint.includes('size=')) {
+        const allProds = await getCachedBranchProducts(activeBranchId);
+        return allProds as any;
+      }
       const page = parseInt(urlObj.searchParams.get('page') || '0', 10);
       const size = parseInt(urlObj.searchParams.get('size') || '50', 10);
       const search = urlObj.searchParams.get('search') || urlObj.searchParams.get('query') || '';
 
       const paginatedRes = await getCachedPaginatedProducts(activeBranchId, page, size, search);
-      return (endpoint.includes('page=') || endpoint.includes('size='))
-        ? paginatedRes as any
-        : paginatedRes.content as any;
+      return paginatedRes as any;
     }
 
     if (endpoint.includes('/customers')) {
@@ -384,6 +403,11 @@ async function handleOfflineFallback<T>(
   // 3. Offline Sales / Shifts / Money Movements POST Handlers
   if (isPost) {
     if ((endpoint === '/api/sales' || endpoint === '/api/v1/sales') && !endpoint.includes('/reverse')) {
+      if (options.requireOnline || bodyObj?.supervisorAuth) {
+        const msg = 'Internet connection is required to verify supervisor PIN or submit discount approval.';
+        if (!options.suppressToast) showToast(msg, 'error');
+        throw new Error(msg);
+      }
       console.log('[Offline API] Saving sale to local SQLite outbox...');
       const offlineRes = await processOfflineSale(bodyObj, activeBranchId, token || '');
       return offlineRes as any;

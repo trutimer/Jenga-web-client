@@ -1039,7 +1039,7 @@ const onLocationSaved = (saved: InventoryLocation) => {
 const onTransferCreated = (created: StockTransfer) => {
   transfers.value.unshift(created);
   fetchLedger();
-  vm.fetchProducts().catch(() => {});
+  vm.fetchProducts(undefined, { force: true }).catch(() => {});
   // Open Delivery Bus Animation in Dispatch Mode
   successModalTransfer.value = created;
   successModalMode.value = 'dispatch';
@@ -1055,7 +1055,7 @@ const onTransferUpdated = (updated: StockTransfer) => {
   selectedTransfer.value = null;
   fetchLedger();
   warehouseService.getLocations(getResolvedStoreId()).then(locs => { locations.value = locs; }).catch(() => {});
-  vm.fetchProducts().catch(() => {});
+  vm.fetchProducts(undefined, { force: true }).catch(() => {});
 
   if (updated.status === 'COMPLETED' || updated.status === 'PARTIALLY_RECEIVED') {
     // Open Delivery Bus Animation in Receive Mode (Arrived / Partial or Full)

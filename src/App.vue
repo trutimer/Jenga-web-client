@@ -49,48 +49,15 @@
         class="fixed inset-0 bg-on-background/40 backdrop-blur-sm"
       ></div>
       
-      <div class="relative flex-1 flex flex-col max-w-xs w-full bg-surface-container-low border-r border-outline-variant p-5">
-        <div class="flex items-center gap-3 pb-5 border-b border-outline-variant mb-4">
-          <div class="w-10 h-10 rounded-xl bg-white border border-outline-variant/60 flex items-center justify-center p-1.5 shrink-0 shadow-2xs">
-            <img src="/logo.svg" alt="Jenga Logo" class="w-full h-full object-contain" />
-          </div>
-          <div class="min-w-0 flex-1">
-            <h2 class="text-sm font-black text-on-surface truncate leading-tight">{{ settings.name }}</h2>
-            <p class="text-xs font-semibold text-primary truncate leading-tight mt-0.5" :title="activeBranchName || 'Main Branch'">
-              {{ activeBranchName || 'Main Branch' }}
-            </p>
-          </div>
-        </div>
-
-        <div class="flex-1 flex flex-col gap-2">
-          <button 
-            v-for="item in menuItems"
-            :key="item.id"
-            @click="navigate(item.id)"
-            class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-bold text-left cursor-pointer transition-colors"
-            :class="isActive(item.id) ? 'bg-primary-container text-on-primary-container' : 'text-on-surface-variant hover:bg-surface-variant/40'"
-          >
-            <component :is="item.icon" class="w-5 h-5" />
-            <span>{{ item.label }}</span>
-          </button>
-        </div>
-
-        <div class="mt-auto flex flex-col gap-1 pt-2 border-t border-outline-variant/50">
-          <button 
-            @click="handleLockScreen"
-            class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-bold text-on-surface-variant hover:bg-surface-variant/40 cursor-pointer"
-          >
-            <Lock class="w-5 h-5 text-primary" />
-            <span>{{ $t('auth.lockScreen') }}</span>
-          </button>
-          <button 
-            @click="triggerLogoutConfirm"
-            class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-bold text-error text-left hover:bg-error-container/20 cursor-pointer"
-          >
-            <LogOut class="w-5 h-5" />
-            <span>{{ $t('auth.logoutCashier') }}</span>
-          </button>
-        </div>
+      <div class="relative flex flex-col w-72 sm:w-80 max-w-[85vw] h-full bg-surface-container-low border-r border-outline-variant shadow-2xl z-10 overflow-hidden">
+        <Sidebar 
+          :isMobile="true"
+          :onClose="() => mobileMenuOpen = false"
+          :onLogout="triggerLogoutConfirm" 
+          :onLock="handleLockScreen" 
+          :storeName="settings.name"
+          :branchName="activeBranchName" 
+        />
       </div>
     </div>
 
@@ -253,6 +220,8 @@
     v-if="toastMessage"
     :message="toastMessage"
     :type="toastType"
+    :duration="toastDuration"
+    :trigger="toastNonce"
     :onClose="clearToast"
   />
 
@@ -312,11 +281,11 @@ import { ref, watch, computed, onMounted, onUnmounted } from 'vue';
 import Toast from './components/common/Toast.vue';
 import AppTourOverlay from './components/common/AppTourOverlay.vue';
 import WebUpdatePrompt from './components/common/WebUpdatePrompt.vue';
-import { toastMessage, toastType, clearToast, showToast } from './services/toastService';
+import { toastMessage, toastType, toastDuration, toastNonce, clearToast, showToast } from './services/toastService';
 import { useAppViewModel } from './viewmodels/useAppViewModel';
 import { websocketService } from './services/websocketService';
 import { isJwtExpired, handleSessionExpired } from './services/authSession';
-import { useRouter, useRoute } from 'vue-router';
+import { useRoute } from 'vue-router';
 import Sidebar from './components/layout/Sidebar.vue';
 import TopNav from './components/layout/TopNav.vue';
 import Modal from './components/common/Modal.vue';
@@ -326,14 +295,6 @@ import {
   Store, 
   LogOut, 
   Lock, 
-  LayoutDashboard, 
-  CreditCard, 
-  Package, 
-  BarChart3, 
-  Settings as SettingsIcon, 
-  Truck, 
-  UserCog,
-  CheckCircle2,
   ShieldCheck
 } from 'lucide-vue-next';
 import { 
@@ -364,7 +325,6 @@ const {
   fetchCurrentShift
 } = useAppViewModel();
 
-const router = useRouter();
 const route = useRoute();
 
 const show2FaPrompt = ref(false);
@@ -392,6 +352,7 @@ const hasBranch = computed(() => {
 watch(
   () => route.path,
   (newPath) => {
+    mobileMenuOpen.value = false;
     if (newPath === '/login') {
       websocketService.disconnect();
       user.value = null;
@@ -400,6 +361,13 @@ watch(
       sidebarCollapsed.value = true;
     }
     check2FaPrompt();
+  }
+);
+
+watch(
+  () => route.fullPath,
+  () => {
+    mobileMenuOpen.value = false;
   }
 );
 
@@ -496,24 +464,5 @@ const handleLockScreen = () => {
   actualCashInput.value = '';
   shiftNotesInput.value = '';
   lockScreen();
-};
-
-const menuItems = computed(() => [
-  { id: 'dashboard', label: t('sidebar.dashboard'), icon: LayoutDashboard },
-  { id: 'checkout', label: t('sidebar.checkout'), icon: CreditCard },
-  { id: 'inventory', label: t('sidebar.inventory'), icon: Package },
-  { id: 'suppliers', label: t('sidebar.suppliers'), icon: Truck },
-  { id: 'users', label: t('sidebar.users'), icon: UserCog },
-  { id: 'reports', label: t('sidebar.reports'), icon: BarChart3 },
-  { id: 'settings', label: t('sidebar.settings'), icon: SettingsIcon }
-]);
-
-const isActive = (view: string) => {
-  return route.path.startsWith('/' + view);
-};
-
-const navigate = (view: string) => {
-  router.push('/' + view);
-  mobileMenuOpen.value = false;
 };
 </script>

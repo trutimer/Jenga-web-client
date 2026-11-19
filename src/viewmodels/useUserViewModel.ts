@@ -26,6 +26,21 @@ export function useUserViewModel() {
     }
   };
 
+  const fetchSupervisors = async (storeId?: string, branchId?: string): Promise<AppUser[]> => {
+    try {
+      const params = new URLSearchParams();
+      if (storeId) params.append('storeId', storeId);
+      if (branchId) params.append('branchId', branchId);
+      const queryString = params.toString() ? `?${params.toString()}` : '';
+      const response = await api.get<any>(`/api/users/supervisors${queryString}`, { suppressToast: true });
+      const list = Array.isArray(response) ? response : (response?.content || []);
+      return list;
+    } catch (err: any) {
+      console.error('Failed to fetch eligible supervisors:', err);
+      return [];
+    }
+  };
+
   const fetchUserById = async (id: string): Promise<AppUser | null> => {
     isLoading.value = true;
     try {
@@ -190,6 +205,7 @@ export function useUserViewModel() {
     branches,
     isLoading,
     fetchUsers,
+    fetchSupervisors,
     fetchUserById,
     fetchUserPermissions,
     fetchPermissionsCatalog,

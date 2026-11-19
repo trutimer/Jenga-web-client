@@ -3831,7 +3831,9 @@ const criticalReorderProducts = computed<CriticalReorderItem[]>(() => {
     .map((p) => {
       const stock = Number(p.stock) || 0;
       const min = Number(p.minStock) || 0;
-      const cost = Number(p.cost) || 0;
+      const rawCost = Number(p.cost) || 0;
+      const factor = Number(p.conversionFactor) > 1 ? Number(p.conversionFactor) : 1;
+      const cost = factor > 1 ? (rawCost / factor) : rawCost;
       const recommendedQty = Math.max(1, (min * 2) - stock);
       const sup = vm.suppliers.value?.find((s) => s.name.toLowerCase() === (p.supplier || '').toLowerCase());
       return {
@@ -3953,7 +3955,9 @@ const allHighCapitalProducts = computed<HighCapitalAuditItem[]>(() => {
     .filter((p) => (Number(p.stock) || 0) > 0)
     .map((p) => {
       const stock = Number(p.stock) || 0;
-      const cost = Number(p.cost) || 0;
+      const rawCost = Number(p.cost) || 0;
+      const factor = Number(p.conversionFactor) > 1 ? Number(p.conversionFactor) : 1;
+      const cost = factor > 1 ? (rawCost / factor) : rawCost;
       const price = Number(p.price) || 0;
       const capital = stock * cost;
       const marginPercent = price > 0 ? Math.round(((price - cost) / price) * 100) : 0;

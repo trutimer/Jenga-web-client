@@ -2,28 +2,43 @@
   <div class="w-full max-w-[1720px] mx-auto py-2 font-sans select-none animate-fade-up px-2 sm:px-4 md:px-6">
     
     <!-- HEADER SECTION -->
-    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6 bg-surface">
+    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 mb-4 bg-surface">
       <div>
-        <h1 class="text-[32px] font-bold text-on-surface tracking-tight leading-tight">{{ $t('inventory.title') }}</h1>
-        <p class="text-sm text-on-surface-variant mt-1">{{ $t('inventory.subtitle') }}</p>
+        <h1 class="text-xl sm:text-2xl lg:text-[28px] font-bold text-on-surface tracking-tight leading-tight">{{ $t('inventory.title') }}</h1>
+        <p class="text-xs sm:text-sm text-on-surface-variant mt-0.5">
+          {{ $t('inventory.subtitle') }}
+          <span class="text-[11px] font-mono text-outline ml-1">({{ lastSyncedLabel }})</span>
+        </p>
       </div>
       
       <!-- ACTION BUTTONS -->
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Manual Sync / Fetch Products Button -->
+        <button 
+          type="button"
+          @click="handleManualSyncProducts"
+          :disabled="vm.isFetchingProducts.value"
+          :title="lastSyncedLabel"
+          class="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-outline hover:bg-surface-container-low text-on-surface-variant font-medium text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-xs text-center bg-surface-container-lowest disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          <RotateCw class="w-3.5 h-3.5 text-primary" :class="vm.isFetchingProducts.value ? 'animate-spin' : ''" />
+          <span class="font-bold">{{ vm.isFetchingProducts.value ? 'Syncing...' : 'Sync Products' }}</span>
+        </button>
+
         <!-- PO Cart Button -->
         <button 
           v-if="vm.userRole.value === 'ADMIN' || vm.userRole.value === 'SUPER_ADMIN' || vm.hasPermission('purchase_order:create') || vm.hasPermission('purchase_order:view')"
           @click="handleOpenCart"
           data-telemetry="PO_CART_OPEN"
           data-telemetry-name="Open PO Cart"
-          class="h-10 px-3.5 rounded-lg border border-outline hover:bg-surface-container-low text-on-surface-variant font-medium text-sm flex items-center gap-2 transition-all cursor-pointer shadow-sm text-center bg-surface-container-lowest relative"
+          class="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-outline hover:bg-surface-container-low text-on-surface-variant font-medium text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-xs text-center bg-surface-container-lowest relative"
           :title="$t('poCart.cartTooltip', { count: cartCount })"
         >
-          <ShoppingCart class="w-4 h-4 text-primary" />
+          <ShoppingCart class="w-3.5 h-3.5 text-primary" />
           <span class="hidden sm:inline font-bold">{{ $t('poCart.emptyModalTitle') }}</span>
           <span 
             v-if="cartCount > 0" 
-            class="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-primary text-on-primary ml-0.5 animate-pulse"
+            class="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-primary text-on-primary ml-0.5 animate-pulse"
           >
             {{ cartCount }}
           </span>
@@ -34,9 +49,9 @@
           @click="showAddModal = true"
           data-telemetry="INVENTORY_ADD_PRODUCT"
           data-telemetry-name="Add Product"
-          class="h-10 px-4.5 rounded-lg font-bold text-sm text-white flex items-center gap-2 transition-all cursor-pointer shadow-sm text-center border-0 bg-primary text-on-primary"
+          class="h-8 sm:h-9 px-3 sm:px-3.5 rounded-lg font-bold text-xs text-white flex items-center gap-1.5 transition-all cursor-pointer shadow-xs text-center border-0 bg-primary text-on-primary"
         >
-          <Plus class="w-4.5 h-4.5 text-on-primary" />
+          <Plus class="w-3.5 h-3.5 text-on-primary" />
           <span>{{ $t('inventory.addProduct') }}</span>
         </button>
       </div>
@@ -45,6 +60,17 @@
     <!-- MAIN INVENTORY WORKBENCH (FULL WIDTH) -->
     <div class="w-full space-y-4 border-t border-outline-variant/50 pt-4">
       
+      <!-- PENDING APPROVAL CALLBACK BANNER -->
+      <StockAdjustmentPendingCard
+        v-if="pendingApprovalNotice"
+        mode="banner"
+        :pendingRequest="pendingApprovalNotice"
+        :currency="currency"
+        :canViewApprovals="canViewPendingApprovals"
+        @close="pendingApprovalNotice = null"
+        @view-approvals="navigateToPendingApprovals"
+      />
+
       <!-- 1. TOP FILTER TOOLBAR (SEARCH & FILTERS BUTTON ONLY) -->
       <div class="bg-surface-container-lowest p-2.5 sm:p-3 rounded-2xl border border-outline-variant/60 shadow-xs flex items-center justify-between gap-3">
         <!-- Search Input -->
@@ -362,10 +388,10 @@
                     <button 
                       v-if="!showInactive && (vm.hasPermission('inventory:edit') || vm.hasPermission('inventory:restock'))"
                       @click.stop="openRestockModal(p)"
-                      class="p-1.5 hover:bg-surface-container rounded-lg text-on-surface-variant hover:text-on-primary-container transition-colors cursor-pointer border-0 bg-transparent"
+                      class="p-1.5 hover:bg-surface-container rounded-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer border-0 bg-transparent"
                       :title="$t('inventory.restockTooltip')"
                     >
-                      <PlusCircle class="w-4.5 h-4.5" />
+                      <SlidersHorizontal class="w-4.5 h-4.5" />
                     </button>
                     <button 
                       v-if="!showInactive && vm.hasPermission('inventory:delete')"
@@ -1221,22 +1247,32 @@
     </form>
   </Modal>
 
-  <!-- MODAL 4: RESTOCK PRODUCT FORM -->
+  <!-- MODAL 4: STOCK ADJUSTMENT FORM -->
   <Modal 
     :isOpen="showRestockModal" 
-    :title="restockType === 'DAMAGED' ? $t('inventory.restockDamagedTitle') : $t('inventory.restockTitle')" 
-    :subtitle="restockType === 'DAMAGED' ? $t('inventory.restockDamagedSubtitle') : $t('inventory.restockSubtitle')" 
+    :title="modalPendingApproval ? $t('inventory.pendingApprovalTitle') : (restockType === 'DAMAGED' ? $t('inventory.restockDamagedTitle') : $t('inventory.restockTitle'))" 
+    :subtitle="modalPendingApproval ? $t('inventory.pendingApprovalSubtitle') : (restockType === 'DAMAGED' ? $t('inventory.restockDamagedSubtitle') : $t('inventory.restockSubtitle'))" 
     :onClose="closeRestockModal"
     maxWidth="max-w-md"
   >
-    <form @submit.prevent="handleRestockProduct" class="space-y-4 relative min-h-[320px]" v-if="restockingProduct">
-      <!-- Jenga Logo Loading Visual Overlay on restock submit -->
+    <StockAdjustmentPendingCard
+      v-if="modalPendingApproval"
+      mode="modal"
+      :pendingRequest="modalPendingApproval"
+      :currency="currency"
+      :canViewApprovals="canViewPendingApprovals"
+      @close="closeRestockModal"
+      @view-approvals="navigateToPendingApprovals"
+    />
+
+    <form v-else-if="restockingProduct" @submit.prevent="handleRestockProduct" class="space-y-4 relative min-h-[320px]">
+      <!-- Jenga Logo Loading Visual Overlay on stock adjustment submit -->
       <JengaLoader 
         v-if="isRestocking" 
         overlay 
         size="md" 
         :label="restockType === 'DAMAGED' ? $t('inventory.restockDamagedTitle') : $t('inventory.restockTitle')" 
-        :sublabel="restockType === 'DAMAGED' ? $t('inventory.loaderArchivedItems') : $t('inventory.loaderSyncingCatalog')" 
+        :sublabel="$t('inventory.loaderAdjustingStock')" 
       />
 
       <div class="space-y-4">
@@ -1257,14 +1293,14 @@
 
         <div class="flex flex-col gap-1.5">
           <label class="text-xs font-bold text-on-surface-variant uppercase tracking-widest">
-            {{ restockType === 'DAMAGED' ? $t('inventory.unitsDamagedToDeduct') : $t('inventory.newStockUnitsToAdd') }}
+            {{ restockType === 'DAMAGED' ? $t('inventory.unitsDamagedToDeduct') : (restockType === 'RETURN' ? $t('inventory.unitsReturned') : $t('inventory.unitsToAdjust')) }}
           </label>
           <input 
             type="number"
             min="1"
             v-model="restockQty"
             :disabled="isRestocking"
-            :placeholder="restockType === 'DAMAGED' ? 'E.g. 5' : 'E.g. 50'"
+            placeholder="E.g. 5"
             class="w-full bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2.5 text-sm font-mono outline-none text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/20 disabled:opacity-50"
           />
         </div>
@@ -1280,6 +1316,9 @@
             <option value="RETURN">{{ $t('inventory.restockReturn') }}</option>
             <option value="DAMAGED">{{ $t('inventory.restockDamaged') }}</option>
           </select>
+          <p v-if="restockType !== 'DAMAGED'" class="text-[11px] text-on-surface-variant leading-snug">
+            {{ restockType === 'RETURN' ? $t('inventory.adjustmentReturnHint') : $t('inventory.adjustmentDeductionHint') }}
+          </p>
         </div>
 
         <!-- Notes / Reason -->
@@ -1400,6 +1439,13 @@ import { api } from '../services/api';
 import Modal from '../components/common/Modal.vue';
 import JengaLoader from '../components/common/JengaLoader.vue';
 import EmptyPoCartModal from '../components/common/EmptyPoCartModal.vue';
+import StockAdjustmentPendingCard from '../components/inventory/StockAdjustmentPendingCard.vue';
+import {
+  isPendingApprovalResponse,
+  buildPendingStockAdjustmentInfo,
+  isStockAdjustmentDeduction,
+  type PendingStockAdjustmentInfo
+} from '../utils/stockAdjustment';
 import { usePurchaseOrderCart } from '../composables/usePurchaseOrderCart';
 import { t } from '../i18n';
 import { 
@@ -1415,7 +1461,6 @@ import {
   ChevronsRight,
   Check,
   Pencil,
-  PlusCircle,
   Trash2,
   AlertTriangle,
   RotateCw,
@@ -1653,11 +1698,31 @@ const toggleShowInactive = async (val?: boolean) => {
   }
 };
 
+const lastSyncedLabel = computed(() => {
+  const ts = vm.productsLastSyncedAt.value;
+  if (!ts) return 'Not synced yet';
+  return `Synced ${new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+});
+
+const handleManualSyncProducts = async () => {
+  if (vm.isFetchingProducts.value) return;
+  if (showInactive.value) {
+    await fetchInactiveProducts(true);
+    return;
+  }
+  const ok = await vm.fetchProducts(selectedLocationFilter.value || undefined, { force: true });
+  if (ok) {
+    showToast(`Products synced (${vm.products.value.length} items)`, 'success');
+  } else {
+    showToast('Unable to fetch products from server. Showing cached products.', 'error');
+  }
+};
+
 const handleRefresh = async () => {
   if (showInactive.value) {
     await fetchInactiveProducts(true);
   } else {
-    await vm.fetchProducts();
+    await vm.fetchProducts(selectedLocationFilter.value || undefined, { force: true });
   }
 };
 
@@ -1855,7 +1920,7 @@ const filteredProducts = computed(() => {
   const search = productNameSearch.value.trim().toLowerCase();
   const list = products.value.filter(p => {
     const matchesName = !search || 
-      p.name.toLowerCase().includes(search) ||
+      (p.name || '').toLowerCase().includes(search) ||
       (p.barcode && p.barcode.toLowerCase().includes(search)) ||
       (p.sku && p.sku.toLowerCase().includes(search));
     const matchesCategory = selectedCategories.value.length === 0 || selectedCategories.value.includes(p.category);
@@ -1887,7 +1952,7 @@ const filteredProducts = computed(() => {
     if (stockB !== stockA) {
       return stockB - stockA;
     }
-    return a.name.localeCompare(b.name);
+    return (a.name || '').localeCompare(b.name || '');
   });
 });
 
@@ -2040,6 +2105,7 @@ const handleAddProduct = async () => {
     };
 
     vm.products.value = [newProduct, ...vm.products.value];
+    vm.persistProductsCache(selectedLocationFilter.value || undefined).catch(() => {});
     showAddModal.value = false;
     showToast(t('toasts.productAddedSuccess'), 'success');
 
@@ -2278,10 +2344,27 @@ const handleEditProduct = async () => {
   }
 };
 
-// Restock Modal Actions
+// Stock Adjustment Modal Actions & Pending Approval State
+const modalPendingApproval = ref<PendingStockAdjustmentInfo | null>(null);
+const pendingApprovalNotice = ref<PendingStockAdjustmentInfo | null>(null);
+
+const canViewPendingApprovals = computed(() =>
+  vm.userRole.value === 'ADMIN' ||
+  vm.userRole.value === 'SUPER_ADMIN' ||
+  vm.hasPermission('maker_checker:view') ||
+  vm.hasPermission('maker_checker:approve')
+);
+
+const navigateToPendingApprovals = () => {
+  showRestockModal.value = false;
+  modalPendingApproval.value = null;
+  router.push({ path: '/settings', query: { section: 'maker-checker', tab: 'pending' } });
+};
+
 const closeRestockModal = () => {
   if (!isRestocking.value) {
     showRestockModal.value = false;
+    modalPendingApproval.value = null;
   }
 };
 
@@ -2290,6 +2373,7 @@ const openRestockModal = (p: Product) => {
   restockQty.value = '';
   restockNotes.value = '';
   restockType.value = 'ADJUSTMENT';
+  modalPendingApproval.value = null;
   isRestocking.value = false;
   showRestockModal.value = true;
 };
@@ -2312,11 +2396,18 @@ const handleRestockProduct = async () => {
     return;
   }
 
+  if (isStockAdjustmentDeduction(restockType.value) && addedQty > restockingProduct.value.stock) {
+    showToast(
+      t('inventory.insufficientStockAdjustment', {
+        qty: addedQty,
+        stock: restockingProduct.value.stock
+      }),
+      'error'
+    );
+    return;
+  }
+
   if (restockType.value === 'DAMAGED') {
-    if (addedQty > restockingProduct.value.stock) {
-      showToast(`Cannot write off ${addedQty} units: current stock is only ${restockingProduct.value.stock}`, 'error');
-      return;
-    }
     if (!restockingProduct.value.cost || restockingProduct.value.cost <= 0) {
       showToast(`Product '${restockingProduct.value.name}' has no valid buying price (cost price). A cost price is required to book the financial loss.`, 'error');
       return;
@@ -2336,16 +2427,30 @@ const handleRestockProduct = async () => {
 
     const res: any = await api.post(`/api/products/${restockingProduct.value.id}/stock-movement`, payload);
 
-    if (res?.status === 'PENDING_APPROVAL') {
-      showToast(res.message || 'Stock adjustment submitted for Store Owner/Admin approval.', 'info');
-      showRestockModal.value = false;
+    if (isPendingApprovalResponse(res)) {
+      const pendingInfo = buildPendingStockAdjustmentInfo(res, {
+        productName: restockingProduct.value.name,
+        movementType: restockType.value,
+        quantity: addedQty,
+        fallbackMessage: t('inventory.pendingApprovalDefaultMsg')
+      });
+      modalPendingApproval.value = pendingInfo;
+      pendingApprovalNotice.value = pendingInfo;
+      showToast(
+        pendingInfo.requestNumber
+          ? `${pendingInfo.message} (#${pendingInfo.requestNumber})`
+          : pendingInfo.message,
+        'warning',
+        7000
+      );
+      window.dispatchEvent(new CustomEvent('refresh-pending-approvals'));
       return;
     }
 
     const index = vm.products.value.findIndex(p => p.id === restockingProduct.value?.id);
     if (index !== -1) {
       const existingProduct = vm.products.value[index]!;
-      const isDeduction = restockType.value === 'DAMAGED';
+      const isDeduction = isStockAdjustmentDeduction(restockType.value);
       const change = isDeduction ? -addedQty : addedQty;
       const newStock = Math.max(0, existingProduct.stock + change);
       vm.products.value[index] = {
@@ -2362,11 +2467,11 @@ const handleRestockProduct = async () => {
       'success'
     );
 
-    await vm.fetchProducts();
+    await vm.fetchProducts(selectedLocationFilter.value || undefined, { force: true });
 
     showRestockModal.value = false;
   } catch (err: any) {
-    showToast('Failed to submit stock movement: ' + (err.message || err), 'error');
+    showToast('Failed to submit stock adjustment: ' + (err.message || err), 'error');
   } finally {
     isRestocking.value = false;
   }
@@ -2390,7 +2495,7 @@ const handleDeleteProduct = async () => {
     showToast(t('toasts.productDeletedSuccess'), 'success');
     showDeleteModal.value = false;
     productToDelete.value = null;
-    await vm.fetchProducts();
+    await vm.fetchProducts(selectedLocationFilter.value || undefined, { force: true });
     if (hasFetchedInactive.value) {
       await fetchInactiveProducts(true);
     }

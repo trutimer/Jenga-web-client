@@ -13,9 +13,9 @@ export const makerCheckerService = {
   /**
    * Fetch all configured approval policies for the current store
    */
-  async getPolicies(branchId?: string): Promise<StoreApprovalPolicy[]> {
+  async getPolicies(branchId?: string, options?: { suppressToast?: boolean }): Promise<StoreApprovalPolicy[]> {
     const url = branchId ? `/api/maker-checker/policies?branchId=${encodeURIComponent(branchId)}` : '/api/maker-checker/policies';
-    return api.get<StoreApprovalPolicy[]>(url);
+    return api.get<StoreApprovalPolicy[]>(url, options);
   },
 
   /**

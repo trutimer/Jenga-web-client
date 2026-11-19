@@ -14,7 +14,12 @@ import type {
 import { INITIAL_PRODUCTS, INITIAL_STORE_SETTINGS, INITIAL_SUPPLIERS } from '../models/mockData';
 import { api } from '../services/api';
 import { showToast } from '../services/toastService';
-import { isElectron } from '../services/offlineSalesService';
+import {
+  isElectron,
+  cacheBranchProducts,
+  getCachedProductsWithMeta,
+  updateCachedStock
+} from '../services/offlineSalesService';
 import { websocketService } from '../services/websocketService';
 import { clearAuthStorage, deregisterCurrentDevice } from '../services/deviceService';
 import { isJwtExpired, registerSessionExpireCallback, parseJwtPayload } from '../services/authSession';
@@ -126,6 +131,9 @@ const mobileMenuOpen = ref(false);
 const sidebarCollapsed = ref(false);
 const products = ref<Product[]>(INITIAL_PRODUCTS);
 const isFetchingProducts = ref(false);
+const productsLastSyncedAt = ref<number | null>(null);
+const loadedProductsCacheKey = ref<string | null>(null);
+let inFlightProductsPromise: Promise<boolean> | null = null;
 const isFetchingSales = ref(false);
 const isFetchingSuppliers = ref(false);
 const settings = ref<StoreSettings>(INITIAL_STORE_SETTINGS);
@@ -225,6 +233,9 @@ registerSessionExpireCallback(() => {
   mobileMenuOpen.value = false;
   currentShift.value = null;
   lastPermissionsFetchTime = 0;
+  products.value = [];
+  productsLastSyncedAt.value = null;
+  loadedProductsCacheKey.value = null;
 });
 
 // Lockout & inactivity functions
@@ -249,6 +260,9 @@ export const lockScreen = () => {
   mobileMenuOpen.value = false;
   websocketService.disconnect();
   lastPermissionsFetchTime = 0;
+  products.value = [];
+  productsLastSyncedAt.value = null;
+  loadedProductsCacheKey.value = null;
   clearAuthStorage();
   router.push('/login');
 };
@@ -326,85 +340,152 @@ export function useAppViewModel() {
     }
   };
 
-  const fetchProducts = async (locationId?: string) => {
+  const buildProductCacheKey = (branchId: string, locationId?: string): string => {
+    return locationId ? `${branchId}::loc::${locationId}` : branchId;
+  };
+
+  const mapBackendProduct = (p: any): Product => {
+    let statusType: 'In Stock' | 'Low Stock' | 'Out of Stock' | 'Soon to expire' | 'Expired' = 'In Stock';
+    const stockNum = Number(p.stock) || 0;
+    const reorderLvl = p.reorderLevel !== undefined && p.reorderLevel !== null
+      ? Number(p.reorderLevel)
+      : (p.minStock !== undefined && p.minStock !== null ? Number(p.minStock) : 0);
+    const formattedExpiry = formatDateForInput(p.expiryDate);
+    if (formattedExpiry) {
+      const exp = new Date(formattedExpiry);
+      const now = new Date();
+      now.setHours(0, 0, 0, 0);
+      const diffMs = exp.getTime() - now.getTime();
+      const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+      if (diffDays <= 0) {
+        statusType = 'Expired';
+      } else if (diffDays <= 90) {
+        statusType = 'Soon to expire';
+      }
+    }
+    if (statusType === 'In Stock') {
+      if (stockNum === 0) {
+        statusType = 'Out of Stock';
+      } else if (reorderLvl > 0 && stockNum <= reorderLvl) {
+        statusType = 'Low Stock';
+      }
+    }
+    return {
+      id: p.id,
+      name: String(p.name || 'Unnamed Product'),
+      barcode: p.barcode || '',
+      category: p.categoryName || p.category || 'General',
+      cost: Number(p.costPrice ?? p.cost) || 0,
+      price: Number(p.sellingPrice ?? p.price) || 0,
+      stock: stockNum,
+      minStock: reorderLvl,
+      status: statusType,
+      supplier: p.supplierName || p.supplier || '',
+      sku: p.sku || '',
+      wholesalePrice: p.wholesalePrice ? Number(p.wholesalePrice) : undefined,
+      unitOfMeasure: p.unitOfMeasure || p.UnitOfMeasure || undefined,
+      expiryDate: formattedExpiry || undefined,
+      wholesaleBarcode: p.wholesaleBarcode || undefined,
+      conversionFactor: p.conversionFactor ? Number(p.conversionFactor) : undefined,
+      categoryName: p.categoryName || p.category || 'General',
+      supplierName: p.supplierName || p.supplier || '',
+      isActive: p.isActive,
+      purpose: p.purpose,
+      catalogScope: p.catalogScope,
+      totalStoreStock: p.totalStoreStock !== undefined ? Number(p.totalStoreStock) : stockNum,
+      locationStock: p.locationStock !== undefined ? Number(p.locationStock) : undefined,
+      storeBranchId: p.storeBranchId,
+      storeId: p.storeId,
+      hasBranchOverride: p.hasBranchOverride ?? false,
+      storeDefaultPrice: p.storeDefaultPrice !== undefined ? Number(p.storeDefaultPrice) : undefined,
+      storeDefaultWholesalePrice: p.storeDefaultWholesalePrice !== undefined ? Number(p.storeDefaultWholesalePrice) : undefined,
+      hasPredefinedDiscount: !!(p.hasPredefinedDiscount || (p.discountValue && Number(p.discountValue) > 0) || (p.predefinedDiscountValue && Number(p.predefinedDiscountValue) > 0)),
+      discountType: p.discountType || p.predefinedDiscountType || 'PERCENTAGE',
+      discountValue: p.discountValue !== undefined && p.discountValue !== null ? Number(p.discountValue) : (p.predefinedDiscountValue !== undefined && p.predefinedDiscountValue !== null ? Number(p.predefinedDiscountValue) : undefined),
+      discountRuleId: p.discountRuleId || p.predefinedDiscountRuleId || undefined,
+      discountRuleName: p.discountRuleName || p.predefinedDiscountRuleName || undefined
+    };
+  };
+
+  const fetchProducts = async (
+    locationId?: string,
+    options?: { force?: boolean; silent?: boolean }
+  ): Promise<boolean> => {
     const branchId = localStorage.getItem('branchId');
-    if (!branchId || branchId === 'null' || branchId === 'undefined') return;
+    if (!branchId || branchId === 'null' || branchId === 'undefined') return false;
+
+    const force = Boolean(options?.force);
+    const cacheKey = buildProductCacheKey(branchId, locationId);
+
+    // Cache-First: if not forcing a network sync, serve from memory or SQLite/localStorage cache
+    if (!force) {
+      if (loadedProductsCacheKey.value === cacheKey && productsLastSyncedAt.value !== null) {
+        return true;
+      }
+
+      try {
+        const cached = await getCachedProductsWithMeta(cacheKey);
+        if (cached.lastSyncedAt !== null || cached.products.length > 0) {
+          products.value = cached.products.map(mapBackendProduct);
+          productsLastSyncedAt.value = cached.lastSyncedAt;
+          loadedProductsCacheKey.value = cacheKey;
+          return true;
+        }
+      } catch (cacheErr) {
+        console.warn('Failed to load products from local cache:', cacheErr);
+      }
+    }
+
+    if (inFlightProductsPromise) {
+      return inFlightProductsPromise;
+    }
 
     isFetchingProducts.value = true;
-    try {
-      const locQuery = locationId ? `&locationId=${encodeURIComponent(locationId)}` : '';
-      const productsData = await api.get<any>(`/api/products?storeBranchId=${branchId}${locQuery}`);
-      const productsList: any[] = Array.isArray(productsData) ? productsData : (productsData?.content || []);
-
-      if (productsList && Array.isArray(productsList)) {
-        const mappedProducts: Product[] = productsList.map((p) => {
-
-          let statusType: 'In Stock' | 'Low Stock' | 'Out of Stock' | 'Soon to expire' | 'Expired' = 'In Stock';
-          const stockNum = Number(p.stock) || 0;
-          const reorderLvl = p.reorderLevel !== undefined && p.reorderLevel !== null ? Number(p.reorderLevel) : 0;
-          const formattedExpiry = formatDateForInput(p.expiryDate);
-          if (formattedExpiry) {
-            const exp = new Date(formattedExpiry);
-            const now = new Date();
-            now.setHours(0, 0, 0, 0);
-            const diffMs = exp.getTime() - now.getTime();
-            const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-            if (diffDays <= 0) {
-              statusType = 'Expired';
-            } else if (diffDays <= 90) {
-              statusType = 'Soon to expire';
-            }
-          }
-          if (statusType === 'In Stock') {
-            if (stockNum === 0) {
-              statusType = 'Out of Stock';
-            } else if (reorderLvl > 0 && stockNum <= reorderLvl) {
-              statusType = 'Low Stock';
-            }
-          }
-          return {
-            id: p.id,
-            name: p.name,
-            barcode: p.barcode || '',
-            category: p.categoryName || p.category || 'General',
-            cost: Number(p.costPrice || p.cost) || 0,
-            price: Number(p.sellingPrice || p.price) || 0,
-            stock: stockNum,
-            minStock: reorderLvl,
-            status: statusType,
-            supplier: p.supplierName || p.supplier || '',
-            sku: p.sku || '',
-            wholesalePrice: p.wholesalePrice ? Number(p.wholesalePrice) : undefined,
-            unitOfMeasure: p.unitOfMeasure || p.UnitOfMeasure || undefined,
-            expiryDate: formattedExpiry || undefined,
-            wholesaleBarcode: p.wholesaleBarcode || undefined,
-            conversionFactor: p.conversionFactor ? Number(p.conversionFactor) : undefined,
-            categoryName: p.categoryName || p.category || 'General',
-            supplierName: p.supplierName || p.supplier || '',
-            isActive: p.isActive,
-            purpose: p.purpose,
-            catalogScope: p.catalogScope,
-            totalStoreStock: p.totalStoreStock !== undefined ? Number(p.totalStoreStock) : stockNum,
-            locationStock: p.locationStock !== undefined ? Number(p.locationStock) : undefined,
-            storeBranchId: p.storeBranchId,
-            storeId: p.storeId,
-            hasBranchOverride: p.hasBranchOverride ?? false,
-            storeDefaultPrice: p.storeDefaultPrice !== undefined ? Number(p.storeDefaultPrice) : undefined,
-            storeDefaultWholesalePrice: p.storeDefaultWholesalePrice !== undefined ? Number(p.storeDefaultWholesalePrice) : undefined,
-            hasPredefinedDiscount: !!(p.hasPredefinedDiscount || (p.discountValue && Number(p.discountValue) > 0) || (p.predefinedDiscountValue && Number(p.predefinedDiscountValue) > 0)),
-            discountType: p.discountType || p.predefinedDiscountType || 'PERCENTAGE',
-            discountValue: p.discountValue !== undefined && p.discountValue !== null ? Number(p.discountValue) : (p.predefinedDiscountValue !== undefined && p.predefinedDiscountValue !== null ? Number(p.predefinedDiscountValue) : undefined),
-            discountRuleId: p.discountRuleId || p.predefinedDiscountRuleId || undefined,
-            discountRuleName: p.discountRuleName || p.predefinedDiscountRuleName || undefined
-          };
+    inFlightProductsPromise = (async () => {
+      try {
+        const locQuery = locationId ? `&locationId=${encodeURIComponent(locationId)}` : '';
+        const productsData = await api.get<any>(`/api/products?storeBranchId=${branchId}${locQuery}`, {
+          suppressToast: options?.silent
         });
-        products.value = mappedProducts;
+        const productsList: any[] = Array.isArray(productsData) ? productsData : (productsData?.content || []);
+
+        if (Array.isArray(productsList)) {
+          const mappedProducts: Product[] = productsList.map(mapBackendProduct);
+          products.value = mappedProducts;
+          loadedProductsCacheKey.value = cacheKey;
+          const syncedAt = await cacheBranchProducts(cacheKey, mappedProducts, true);
+          productsLastSyncedAt.value = syncedAt;
+          return true;
+        }
+        return false;
+      } catch (err) {
+        console.error('Failed to fetch products:', err);
+        if (products.value.length === 0) {
+          try {
+            const cached = await getCachedProductsWithMeta(cacheKey);
+            if (cached.products.length > 0) {
+              products.value = cached.products.map(mapBackendProduct);
+              productsLastSyncedAt.value = cached.lastSyncedAt;
+              loadedProductsCacheKey.value = cacheKey;
+            }
+          } catch (_) {}
+        }
+        return false;
+      } finally {
+        isFetchingProducts.value = false;
+        inFlightProductsPromise = null;
       }
-    } catch (err) {
-      console.error('Failed to fetch products:', err);
-    } finally {
-      isFetchingProducts.value = false;
-    }
+    })();
+
+    return inFlightProductsPromise;
+  };
+
+  const persistProductsCache = async (locationId?: string) => {
+    const branchId = localStorage.getItem('branchId');
+    if (!branchId || branchId === 'null' || branchId === 'undefined') return;
+    const cacheKey = loadedProductsCacheKey.value || buildProductCacheKey(branchId, locationId);
+    const syncedAt = await cacheBranchProducts(cacheKey, products.value, true);
+    productsLastSyncedAt.value = syncedAt;
   };
 
 
@@ -481,8 +562,9 @@ export function useAppViewModel() {
                 name: item.productName || 'Product',
                 barcode: item.productBarcode || '',
                 category: 'General',
-                cost: Number(item.costPrice || item.cost || item.unitCost) || 0,
+                cost: Number(item.unitCost ?? item.costPrice ?? item.cost) || 0,
                 price: Number(item.unitPrice) || 0,
+                conversionFactor: item.conversionFactor ? Number(item.conversionFactor) : undefined,
                 stock: 0,
                 minStock: 10,
                 status: 'In Stock' as const,
@@ -490,11 +572,15 @@ export function useAppViewModel() {
               },
               quantity: Number(item.quantity) || 1,
               discount: Number(item.discountPercent) || 0,
+              subtotal: item.subtotal != null ? Number(item.subtotal) : undefined,
+              profit: item.profit != null ? Number(item.profit) : undefined,
+              isWholesale: Boolean(item.isWholesale ?? item.wholesale),
             })),
-            subtotal: Number(s.subtotal) || totalVal,
-            discount: 0,
+            subtotal: Number(s.grossAmount ?? s.subtotal) || totalVal,
+            discount: Number(s.totalDiscountAmount) || 0,
             tax: Number(s.taxAmount) || (totalVal * 0.18) / 1.18 || 0,
             total: totalVal,
+            grossProfit: s.grossProfit != null ? Number(s.grossProfit) : undefined,
             paymentMethod: method,
             amountReceived: totalVal,
             changeDue: 0,
@@ -738,7 +824,10 @@ export function useAppViewModel() {
         }
       }
 
-      // 3. Reload settings, products, and shifts for the new context (background resilient)
+      // 3. Reload settings, products (cache-first for new context), and shifts (background resilient)
+      products.value = [];
+      productsLastSyncedAt.value = null;
+      loadedProductsCacheKey.value = null;
       try {
         await Promise.allSettled([
           fetchSettings(),
@@ -772,6 +861,9 @@ export function useAppViewModel() {
       localStorage.setItem('branchName', branchName);
       activeBranchName.value = branchName;
     }
+    products.value = [];
+    productsLastSyncedAt.value = null;
+    loadedProductsCacheKey.value = null;
     await fetchSettings();
     await fetchProducts();
   };
@@ -782,6 +874,9 @@ export function useAppViewModel() {
       return true;
     }
     if (currentRole === 'CASHIER' && (code === 'pos:checkout' || code === 'POS_CHECKOUT')) {
+      return true;
+    }
+    if (currentRole === 'MANAGER' && (code === 'reports:export' || code === 'REPORTS_EXPORT')) {
       return true;
     }
     if (!code) {
@@ -1038,7 +1133,7 @@ export function useAppViewModel() {
         productId: item.product.id,
         quantity: item.quantity,
         unitPrice: activePrice,
-        discountType: item.discountType || 'PERCENTAGE',
+        discountType: item.discountType === 'FIXED_AMOUNT' ? 'FIXED' : (item.discountType || 'PERCENTAGE'),
         discountPercent: Number(discountPercent.toFixed(2)),
         discountAmount: Number(discountAmount.toFixed(2)),
         isWholesale: item.isWholesale ?? false
@@ -1046,12 +1141,13 @@ export function useAppViewModel() {
     });
 
     try {
+      const normalizedCartDiscountType = txn.cartDiscountType === 'FIXED_AMOUNT' ? 'FIXED' : (txn.cartDiscountType || 'NONE');
       const payload: any = {
         storeBranchId: branchId,
         cashierId,
         paymentMethod: pm,
         customerId: txn.customerId || undefined,
-        cartDiscountType: txn.cartDiscountType || 'NONE',
+        cartDiscountType: normalizedCartDiscountType,
         cartDiscountRate: txn.cartDiscountRate || 0,
         discountReason: txn.discountReason || undefined,
         items,
@@ -1061,17 +1157,54 @@ export function useAppViewModel() {
         payload.supervisorAuth = txn.supervisorAuth;
       }
 
-      const createdSale = await api.post<any>('/api/sales', payload);
+      const requiresOnlineVerification = Boolean(txn.supervisorAuth || txn.requiresSupervisorApproval);
+      const createdSale = await api.post<any>('/api/sales', payload, {
+        requireOnline: requiresOnlineVerification,
+        suppressToast: requiresOnlineVerification
+      });
+
+      const applyLocalSaleStockDeduction = async (skipStorageUpdate: boolean) => {
+        for (const item of txn.items) {
+          const prodId = item.product?.id;
+          if (!prodId) continue;
+          const conv = Number(item.product.conversionFactor) > 1 ? Number(item.product.conversionFactor) : 1;
+          const qtyToDeduct = (item.isWholesale && conv > 1) ? (item.quantity * conv) : item.quantity;
+
+          const idx = products.value.findIndex(p => p.id === prodId);
+          if (idx !== -1 && products.value[idx]) {
+            const target = products.value[idx]!;
+            const nextStock = Math.max(0, (Number(target.stock) || 0) - qtyToDeduct);
+            target.stock = nextStock;
+            if (target.totalStoreStock !== undefined) {
+              target.totalStoreStock = Math.max(0, (Number(target.totalStoreStock) || 0) - qtyToDeduct);
+            }
+            if (target.status !== 'Expired' && target.status !== 'Soon to expire') {
+              target.status = nextStock === 0
+                ? 'Out of Stock'
+                : (target.minStock > 0 && nextStock <= target.minStock ? 'Low Stock' : 'In Stock');
+            }
+          }
+
+          if (!skipStorageUpdate) {
+            updateCachedStock(branchId, prodId, qtyToDeduct).catch(() => {});
+            if (loadedProductsCacheKey.value && loadedProductsCacheKey.value !== branchId) {
+              updateCachedStock(loadedProductsCacheKey.value, prodId, qtyToDeduct).catch(() => {});
+            }
+          }
+        }
+      };
 
       // Check if parked for Maker-Checker approval
       if (createdSale && createdSale.status === 'PENDING_APPROVAL') {
-        fetchProducts().catch(() => {});
+        await applyLocalSaleStockDeduction(false);
         showToast(createdSale.message || `Sale parked for Store Manager approval (Req #${createdSale.requestNumber || createdSale.saleId?.slice(0, 8)}). Stock held.`, 'info');
         return { parked: true, ...createdSale };
       }
 
-      // Non-blocking background refetches (allows 1ms UI response)
-      fetchProducts().catch(() => {});
+      // Deduct sold quantities locally in memory & cache instead of re-fetching GET /api/products
+      await applyLocalSaleStockDeduction(Boolean(createdSale?.offlineSaved));
+
+      // Non-blocking background refetches for sales/shift state
       fetchSalesHistory().catch(() => {});
       fetchCurrentShift().catch(() => {});
 
@@ -1099,7 +1232,11 @@ export function useAppViewModel() {
       router.push('/receipt');
       return { success: true, sale: createdSale };
     } catch (err: any) {
-      showToast('Failed to save transaction to backend: ' + (err.message || err), 'error');
+      const isOnlineAuthSale = Boolean(txn.supervisorAuth || txn.requiresSupervisorApproval);
+      showToast(
+        isOnlineAuthSale ? (err.message || 'Supervisor authorization failed') : ('Failed to save transaction to backend: ' + (err.message || err)),
+        'error'
+      );
       throw err;
     }
   };
@@ -1120,6 +1257,7 @@ export function useAppViewModel() {
     sidebarCollapsed,
     products,
     isFetchingProducts,
+    productsLastSyncedAt,
     isFetchingSales,
     isFetchingSuppliers,
     settings,
@@ -1139,6 +1277,7 @@ export function useAppViewModel() {
     handleTransactionCompleted,
     fetchSettings,
     fetchProducts,
+    persistProductsCache,
     fetchSuppliers,
     fetchSalesHistory,
     fetchCurrentShift,

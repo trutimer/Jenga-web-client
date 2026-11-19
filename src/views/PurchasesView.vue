@@ -48,7 +48,7 @@
     <div class="flex items-center gap-2 mb-5 border-b border-outline-variant/60 pb-3">
       <button
         type="button"
-        @click="activeTab = 'invoices'"
+        @click="switchTab('invoices')"
         class="px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border-0"
         :class="activeTab === 'invoices' 
           ? 'bg-primary text-on-primary shadow-xs' 
@@ -64,7 +64,7 @@
       <button
         v-if="canViewPo || canCreatePo"
         type="button"
-        @click="activeTab = 'orders'"
+        @click="switchTab('orders')"
         class="px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border-0"
         :class="activeTab === 'orders' 
           ? 'bg-primary text-on-primary shadow-xs' 
@@ -687,7 +687,7 @@
                 v-for="po in paginatedPurchaseOrders" 
                 :key="po.id"
                 class="hover:bg-surface-container-low transition-all font-sans cursor-pointer group"
-                @click="router.push('/purchases/orders/' + po.id)"
+                @click="openOrderDetails(po.id)"
               >
                 <!-- PO Number -->
                 <td class="px-4 py-3 font-mono">
@@ -764,7 +764,7 @@
                   <div class="flex items-center justify-center gap-1.5">
                     <!-- View Details -->
                     <button 
-                      @click="router.push('/purchases/orders/' + po.id)"
+                      @click="openOrderDetails(po.id)"
                       class="p-1.5 hover:bg-surface-container rounded-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer border-0 bg-transparent"
                       title="View Order Details"
                     >
@@ -774,7 +774,7 @@
                     <!-- Receive Goods (If Approved or Partial) -->
                     <button 
                       v-if="(po.status === 'APPROVED' || po.status === 'PARTIALLY_RECEIVED') && canReceivePo"
-                      @click="router.push('/purchases/orders/' + po.id)"
+                      @click="openOrderDetails(po.id)"
                       class="px-2 py-1 rounded-lg text-xs font-bold bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 transition-all border-0 flex items-center gap-1 cursor-pointer"
                       title="Receive Goods into Inventory"
                     >
@@ -1206,8 +1206,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { ref, computed, onMounted, watch, nextTick } from 'vue';
+import { useRoute, useRouter, type LocationQuery } from 'vue-router';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { usePurchaseOrderCart } from '../composables/usePurchaseOrderCart';
 import { purchaseOrderService } from '../services/purchaseOrderService';
@@ -1275,18 +1275,6 @@ const handleOpenCart = () => {
   }
 };
 
-// Tabs: Invoices & Receipts vs Purchase Orders
-const initialTab = (route.query.tab as string) === 'orders' && (canViewPo.value || canCreatePo.value) ? 'orders' : 'invoices';
-const activeTab = ref<'invoices' | 'orders'>(initialTab);
-
-watch([() => route.query.tab, canViewPo, canCreatePo], ([tab]) => {
-  if (tab === 'orders' && (canViewPo.value || canCreatePo.value)) {
-    activeTab.value = 'orders';
-  } else if (!canViewPo.value && !canCreatePo.value && activeTab.value === 'orders') {
-    activeTab.value = 'invoices';
-  }
-});
-
 // Date Range Constraints (Default: Today, Maximum: This Month)
 const getTodayStr = (): string => {
   const now = new Date();
@@ -1300,6 +1288,54 @@ const getMonthStartStr = (): string => {
 
 const todayStr = computed(() => getTodayStr());
 const monthStartStr = computed(() => getMonthStartStr());
+
+const VALID_PRESETS = new Set(['today', 'yesterday', '7days', 'month', 'custom']);
+const VALID_PO_STATUSES = new Set(['ALL', 'DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'PARTIALLY_RECEIVED', 'RECEIVED', 'REJECTED', 'CANCELLED']);
+const VALID_INV_STATUSES = new Set(['ALL', 'COMPLETED', 'PARTIALLY_RETURNED', 'REVERSED']);
+
+const resolveDateRangeForPreset = (preset: string, customStart?: string, customEnd?: string): { start: string; end: string } => {
+  const today = getTodayStr();
+  const monthStart = getMonthStartStr();
+  const now = new Date();
+
+  if (preset === 'yesterday') {
+    const yest = new Date(now);
+    yest.setDate(yest.getDate() - 1);
+    const yestStr = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, '0')}-${String(yest.getDate()).padStart(2, '0')}`;
+    const clamped = yestStr < monthStart ? monthStart : yestStr;
+    return { start: clamped, end: clamped };
+  }
+  if (preset === '7days') {
+    const d7 = new Date(now);
+    d7.setDate(d7.getDate() - 6);
+    const d7Str = `${d7.getFullYear()}-${String(d7.getMonth() + 1).padStart(2, '0')}-${String(d7.getDate()).padStart(2, '0')}`;
+    return { start: d7Str < monthStart ? monthStart : d7Str, end: today };
+  }
+  if (preset === 'month') {
+    return { start: monthStart, end: today };
+  }
+  if (preset === 'custom') {
+    let start = customStart || today;
+    let end = customEnd || start || today;
+    if (start < monthStart) start = monthStart;
+    if (start > today) start = today;
+    if (end > today) end = today;
+    if (end < monthStart) end = monthStart;
+    if (start > end) end = start;
+    return { start, end };
+  }
+  return { start: today, end: today };
+};
+
+const getQueryParam = (q: LocationQuery, key: string): string => {
+  const val = q[key];
+  return typeof val === 'string' ? val : Array.isArray(val) && typeof val[0] === 'string' ? val[0] : '';
+};
+
+const parsePositivePage = (raw: string): number => {
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+};
 
 // State (Invoices)
 const purchases = ref<Purchase[]>([]);
@@ -1328,92 +1364,204 @@ const endDate = ref<string>(getTodayStr());
 const currentPage = ref(1);
 const itemsPerPage = 15;
 
-const handleDatePresetChange = () => {
-  const today = getTodayStr();
-  const monthStart = getMonthStartStr();
-  const now = new Date();
-  
-  if (datePreset.value === 'today') {
-    startDate.value = today;
-    endDate.value = today;
-  } else if (datePreset.value === 'yesterday') {
-    const yest = new Date(now);
-    yest.setDate(yest.getDate() - 1);
-    const yestStr = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, '0')}-${String(yest.getDate()).padStart(2, '0')}`;
-    startDate.value = yestStr < monthStart ? monthStart : yestStr;
-    endDate.value = yestStr < monthStart ? monthStart : yestStr;
-  } else if (datePreset.value === '7days') {
-    const d7 = new Date(now);
-    d7.setDate(d7.getDate() - 6);
-    const d7Str = `${d7.getFullYear()}-${String(d7.getMonth() + 1).padStart(2, '0')}-${String(d7.getDate()).padStart(2, '0')}`;
-    startDate.value = d7Str < monthStart ? monthStart : d7Str;
-    endDate.value = today;
-  } else if (datePreset.value === 'month') {
-    startDate.value = monthStart;
-    endDate.value = today;
+// Tabs: Invoices & Receipts vs Purchase Orders
+const activeTab = ref<'invoices' | 'orders'>('invoices');
+let isApplyingRouteQuery = false;
+
+const applyQueryToState = (q: LocationQuery): { invoicesChanged: boolean; ordersChanged: boolean } => {
+  const prevInvKey = `${statusFilter.value}|${supplierFilter.value}|${startDate.value}|${endDate.value}`;
+  const prevPoKey = `${poStatusFilter.value}|${poSupplierFilter.value}|${poStartDate.value}|${poEndDate.value}`;
+
+  const rawTab = getQueryParam(q, 'tab');
+  if (rawTab === 'orders' && (canViewPo.value || canCreatePo.value)) {
+    activeTab.value = 'orders';
+  } else {
+    activeTab.value = 'invoices';
   }
-  
+
+  // PO tab state
+  const rawPoPreset = getQueryParam(q, 'poPreset');
+  poDatePreset.value = VALID_PRESETS.has(rawPoPreset) ? rawPoPreset : 'today';
+  const poRange = resolveDateRangeForPreset(
+    poDatePreset.value,
+    getQueryParam(q, 'poStart') || undefined,
+    getQueryParam(q, 'poEnd') || undefined
+  );
+  poStartDate.value = poRange.start;
+  poEndDate.value = poRange.end;
+
+  const rawPoStatus = getQueryParam(q, 'poStatus');
+  poStatusFilter.value = VALID_PO_STATUSES.has(rawPoStatus) ? rawPoStatus : 'ALL';
+  poSupplierFilter.value = getQueryParam(q, 'poSupplier');
+  poSearchQuery.value = getQueryParam(q, 'poQ');
+  poCurrentPage.value = parsePositivePage(getQueryParam(q, 'poPage'));
+
+  // Invoices tab state
+  const rawInvPreset = getQueryParam(q, 'invPreset');
+  datePreset.value = VALID_PRESETS.has(rawInvPreset) ? rawInvPreset : 'today';
+  const invRange = resolveDateRangeForPreset(
+    datePreset.value,
+    getQueryParam(q, 'invStart') || undefined,
+    getQueryParam(q, 'invEnd') || undefined
+  );
+  startDate.value = invRange.start;
+  endDate.value = invRange.end;
+
+  const rawInvStatus = getQueryParam(q, 'invStatus');
+  statusFilter.value = VALID_INV_STATUSES.has(rawInvStatus) ? rawInvStatus : 'ALL';
+  supplierFilter.value = getQueryParam(q, 'invSupplier');
+  searchQuery.value = getQueryParam(q, 'invQ');
+  currentPage.value = parsePositivePage(getQueryParam(q, 'invPage'));
+
+  const nextInvKey = `${statusFilter.value}|${supplierFilter.value}|${startDate.value}|${endDate.value}`;
+  const nextPoKey = `${poStatusFilter.value}|${poSupplierFilter.value}|${poStartDate.value}|${poEndDate.value}`;
+  return {
+    invoicesChanged: prevInvKey !== nextInvKey,
+    ordersChanged: prevPoKey !== nextPoKey
+  };
+};
+
+// Initialize tab & filters synchronously from route query before first render & fetch
+applyQueryToState(route.query);
+
+const buildQueryFromState = (): Record<string, string> => {
+  const q: Record<string, string> = {};
+  if (activeTab.value === 'orders' && (canViewPo.value || canCreatePo.value)) {
+    q.tab = 'orders';
+  }
+
+  if (poSearchQuery.value.trim()) q.poQ = poSearchQuery.value.trim();
+  if (poStatusFilter.value && poStatusFilter.value !== 'ALL') q.poStatus = poStatusFilter.value;
+  if (poSupplierFilter.value) q.poSupplier = poSupplierFilter.value;
+  if (poDatePreset.value !== 'today') {
+    q.poPreset = poDatePreset.value;
+    if (poDatePreset.value === 'custom') {
+      if (poStartDate.value) q.poStart = poStartDate.value;
+      if (poEndDate.value) q.poEnd = poEndDate.value;
+    }
+  }
+  if (poCurrentPage.value > 1) q.poPage = String(poCurrentPage.value);
+
+  if (searchQuery.value.trim()) q.invQ = searchQuery.value.trim();
+  if (statusFilter.value && statusFilter.value !== 'ALL') q.invStatus = statusFilter.value;
+  if (supplierFilter.value) q.invSupplier = supplierFilter.value;
+  if (datePreset.value !== 'today') {
+    q.invPreset = datePreset.value;
+    if (datePreset.value === 'custom') {
+      if (startDate.value) q.invStart = startDate.value;
+      if (endDate.value) q.invEnd = endDate.value;
+    }
+  }
+  if (currentPage.value > 1) q.invPage = String(currentPage.value);
+
+  return q;
+};
+
+const queriesMatch = (current: LocationQuery, next: Record<string, string>): boolean => {
+  const normalizedCurrent: Record<string, string> = {};
+  for (const [key, val] of Object.entries(current)) {
+    if (typeof val === 'string' && val !== '') {
+      normalizedCurrent[key] = val;
+    }
+  }
+  const currentKeys = Object.keys(normalizedCurrent);
+  const nextKeys = Object.keys(next);
+  if (currentKeys.length !== nextKeys.length) return false;
+  return nextKeys.every(k => normalizedCurrent[k] === next[k]);
+};
+
+const syncUrlQuery = async () => {
+  const nextQuery = buildQueryFromState();
+  if (!queriesMatch(route.query, nextQuery)) {
+    await router.replace({ query: nextQuery });
+  }
+};
+
+const switchTab = (tab: 'invoices' | 'orders') => {
+  if (tab === 'orders' && !canViewPo.value && !canCreatePo.value) return;
+  activeTab.value = tab;
+};
+
+const openOrderDetails = async (poId: string) => {
+  await syncUrlQuery();
+  await router.push('/purchases/orders/' + poId);
+};
+
+watch(
+  [
+    activeTab,
+    poSearchQuery,
+    poStatusFilter,
+    poSupplierFilter,
+    poDatePreset,
+    poStartDate,
+    poEndDate,
+    poCurrentPage,
+    searchQuery,
+    statusFilter,
+    supplierFilter,
+    datePreset,
+    startDate,
+    endDate,
+    currentPage
+  ],
+  () => {
+    if (isApplyingRouteQuery) return;
+    syncUrlQuery();
+  }
+);
+
+watch([canViewPo, canCreatePo], ([viewPo, createPo]) => {
+  if (!viewPo && !createPo && activeTab.value === 'orders') {
+    activeTab.value = 'invoices';
+  }
+});
+
+watch(() => route.query, async (newQuery) => {
+  if (queriesMatch(newQuery, buildQueryFromState())) {
+    return;
+  }
+  isApplyingRouteQuery = true;
+  const changed = applyQueryToState(newQuery);
+  await nextTick();
+  isApplyingRouteQuery = false;
+
+  if (changed.invoicesChanged) {
+    fetchPurchases();
+  }
+  if (changed.ordersChanged && (canViewPo.value || canCreatePo.value)) {
+    fetchPurchaseOrders();
+  }
+});
+
+const handleDatePresetChange = () => {
+  const range = resolveDateRangeForPreset(datePreset.value, startDate.value, endDate.value);
+  startDate.value = range.start;
+  endDate.value = range.end;
   currentPage.value = 1;
   fetchPurchases();
 };
 
 const handleCustomDateChange = () => {
-  const monthStart = getMonthStartStr();
-  const today = getTodayStr();
-  if (startDate.value && startDate.value < monthStart) {
-    startDate.value = monthStart;
-  }
-  if (endDate.value && endDate.value > today) {
-    endDate.value = today;
-  }
-  if (startDate.value && endDate.value && startDate.value > endDate.value) {
-    endDate.value = startDate.value;
-  }
+  const range = resolveDateRangeForPreset('custom', startDate.value, endDate.value);
+  startDate.value = range.start;
+  endDate.value = range.end;
   currentPage.value = 1;
   fetchPurchases();
 };
 
 const handlePoDatePresetChange = () => {
-  const today = getTodayStr();
-  const monthStart = getMonthStartStr();
-  const now = new Date();
-  
-  if (poDatePreset.value === 'today') {
-    poStartDate.value = today;
-    poEndDate.value = today;
-  } else if (poDatePreset.value === 'yesterday') {
-    const yest = new Date(now);
-    yest.setDate(yest.getDate() - 1);
-    const yestStr = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, '0')}-${String(yest.getDate()).padStart(2, '0')}`;
-    poStartDate.value = yestStr < monthStart ? monthStart : yestStr;
-    poEndDate.value = yestStr < monthStart ? monthStart : yestStr;
-  } else if (poDatePreset.value === '7days') {
-    const d7 = new Date(now);
-    d7.setDate(d7.getDate() - 6);
-    const d7Str = `${d7.getFullYear()}-${String(d7.getMonth() + 1).padStart(2, '0')}-${String(d7.getDate()).padStart(2, '0')}`;
-    poStartDate.value = d7Str < monthStart ? monthStart : d7Str;
-    poEndDate.value = today;
-  } else if (poDatePreset.value === 'month') {
-    poStartDate.value = monthStart;
-    poEndDate.value = today;
-  }
-  
+  const range = resolveDateRangeForPreset(poDatePreset.value, poStartDate.value, poEndDate.value);
+  poStartDate.value = range.start;
+  poEndDate.value = range.end;
   poCurrentPage.value = 1;
   fetchPurchaseOrders();
 };
 
 const handlePoCustomDateChange = () => {
-  const monthStart = getMonthStartStr();
-  const today = getTodayStr();
-  if (poStartDate.value && poStartDate.value < monthStart) {
-    poStartDate.value = monthStart;
-  }
-  if (poEndDate.value && poEndDate.value > today) {
-    poEndDate.value = today;
-  }
-  if (poStartDate.value && poEndDate.value && poStartDate.value > poEndDate.value) {
-    poEndDate.value = poStartDate.value;
-  }
+  const range = resolveDateRangeForPreset('custom', poStartDate.value, poEndDate.value);
+  poStartDate.value = range.start;
+  poEndDate.value = range.end;
   poCurrentPage.value = 1;
   fetchPurchaseOrders();
 };
@@ -1595,6 +1743,9 @@ const fetchPurchases = async () => {
         isWholesale: !!item.isWholesale
       }))
     }));
+    if (totalPages.value > 0 && currentPage.value > totalPages.value) {
+      currentPage.value = totalPages.value;
+    }
   } catch (err: any) {
     console.error('Failed to load purchases:', err);
     showToast(t('purchases.toastLoadFailed') + ': ' + (err.message || err), 'error');
@@ -1676,7 +1827,7 @@ const handleConfirmReturn = async () => {
     showToast(res.message || t('purchases.toastReturnSuccess'), 'success');
     showReversalModal.value = false;
     await fetchPurchases();
-    vm.fetchProducts().catch(() => {});
+    vm.fetchProducts(undefined, { force: true }).catch(() => {});
   } catch (err: any) {
     console.error('Failed to reverse purchase:', err);
     showToast(err.message || t('purchases.toastReturnFailed'), 'error');
@@ -1902,6 +2053,9 @@ const fetchPurchaseOrders = async () => {
 
     const res = await purchaseOrderService.searchPurchaseOrders(params);
     purchaseOrders.value = res.content || [];
+    if (poTotalPages.value > 0 && poCurrentPage.value > poTotalPages.value) {
+      poCurrentPage.value = poTotalPages.value;
+    }
   } catch (err: any) {
     showToast(err.message || 'Failed to load purchase orders', 'error');
   } finally {

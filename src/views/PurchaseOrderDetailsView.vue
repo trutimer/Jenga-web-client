@@ -17,7 +17,7 @@
       <p class="text-xs text-on-surface-variant mb-6">The requested purchase order could not be located or may have been deleted.</p>
       <button 
         type="button"
-        @click="router.push('/purchases')"
+        @click="goBackToOrders()"
         class="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold text-xs cursor-pointer border-0"
       >
         {{ $t('purchaseOrders.backToOrders') }}
@@ -32,7 +32,7 @@
         <div class="flex items-center gap-3">
           <button 
             type="button"
-            @click="router.push('/purchases')"
+            @click="goBackToOrders()"
             class="p-2 rounded-xl bg-surface-container-low hover:bg-surface-container border border-outline-variant text-on-surface-variant transition-colors cursor-pointer"
             :title="$t('purchaseOrders.backToOrders')"
           >
@@ -1023,6 +1023,39 @@ const route = useRoute();
 const router = useRouter();
 const vm = useAppViewModel();
 
+const getSavedPurchasesReturnUrl = (): string | null => {
+  const backState = window.history.state?.back;
+  if (typeof backState === 'string') {
+    try {
+      const resolved = router.resolve(backState);
+      if (resolved.path === '/purchases' && resolved.query.tab === 'orders') {
+        return backState;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+};
+
+const goBackToOrders = (replace = false) => {
+  const savedBack = getSavedPurchasesReturnUrl();
+  if (savedBack) {
+    if (replace) {
+      router.replace(savedBack);
+    } else {
+      router.back();
+    }
+    return;
+  }
+  const target = { path: '/purchases', query: { tab: 'orders' } };
+  if (replace) {
+    router.replace(target);
+  } else {
+    router.push(target);
+  }
+};
+
 const poId = computed(() => route.params.id as string);
 const po = ref<PurchaseOrder | null>(null);
 const isLoading = ref<boolean>(true);
@@ -1291,7 +1324,7 @@ const handleConfirmReceive = async () => {
     showToast('Goods received successfully! Inventory stock has been updated.', 'success');
     
     // Refresh products in app viewModel so catalog shows new stock
-    vm.fetchProducts();
+    vm.fetchProducts(undefined, { force: true });
     fetchPoDetails();
   } catch (err: any) {
     showToast(err.message || 'Failed to record received goods', 'error');
@@ -1335,7 +1368,7 @@ const handleConfirmDelete = async () => {
     await purchaseOrderService.deleteDraft(po.value.id);
     showDeleteModal.value = false;
     showToast('Draft purchase order deleted successfully.', 'success');
-    router.push('/purchases');
+    goBackToOrders(true);
   } catch (err: any) {
     showToast(err.message || 'Failed to delete draft', 'error');
   } finally {

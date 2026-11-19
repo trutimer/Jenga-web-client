@@ -1,15 +1,19 @@
 <template>
   <nav 
-    class="hidden md:flex flex-col h-full bg-surface-container-low border-r border-outline-variant/60 shrink-0 relative z-20 font-sans transition-all duration-300 ease-in-out select-none" 
-    :class="sidebarCollapsed ? 'w-20' : 'w-64'"
+    :class="[
+      isMobile 
+        ? 'flex flex-col h-full w-full bg-surface-container-low font-sans select-none overflow-hidden' 
+        : 'hidden md:flex flex-col h-full bg-surface-container-low border-r border-outline-variant/60 shrink-0 relative z-20 font-sans transition-all duration-300 ease-in-out select-none',
+      !isMobile ? (effectiveCollapsed ? 'w-20' : 'w-64') : ''
+    ]"
   >
     <!-- Branch & Store Header -->
     <div 
       class="h-16 px-3.5 border-b border-outline-variant/60 flex items-center relative bg-surface-container-low shrink-0 transition-all duration-300"
-      :class="sidebarCollapsed ? 'justify-center' : 'justify-between gap-2.5'"
+      :class="effectiveCollapsed ? 'justify-center' : 'justify-between gap-2.5'"
     >
       <!-- When Expanded -->
-      <template v-if="!sidebarCollapsed">
+      <template v-if="!effectiveCollapsed">
         <div class="flex items-center gap-2.5 min-w-0 flex-1">
           <!-- Jenga Brand Logo -->
           <div class="w-9 h-9 rounded-xl bg-white border border-outline-variant/60 flex items-center justify-center p-1.5 shrink-0 shadow-2xs">
@@ -20,7 +24,7 @@
           <div 
             class="min-w-0 flex-1 py-1 px-1.5 -mx-1 rounded-lg transition-colors"
             :class="canSwitchContext ? 'cursor-pointer hover:bg-surface-container-high/60 group/store' : ''"
-            @click="canSwitchContext ? router.push('/select-branch') : null"
+            @click="handleContextClick"
             :title="canSwitchContext ? ($t('topNav.switchBranchTooltip') || 'Switch Store or Branch') : displayStoreName"
           >
             <div class="flex items-center gap-1 min-w-0">
@@ -35,8 +39,18 @@
           </div>
         </div>
 
-        <!-- Collapse Toggle Button -->
+        <!-- Close Drawer Button (Mobile) or Collapse Toggle Button (Desktop) -->
         <button 
+          v-if="isMobile"
+          @click="onClose?.()"
+          class="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-surface-container-high transition-colors cursor-pointer shrink-0"
+          :title="$t('common.close') || 'Close'"
+          aria-label="Close navigation menu"
+        >
+          <X class="w-5 h-5" />
+        </button>
+        <button 
+          v-else
           @click="sidebarCollapsed = !sidebarCollapsed"
           class="w-8 h-8 rounded-lg flex items-center justify-center text-outline hover:text-primary hover:bg-surface-container-high transition-colors cursor-pointer shrink-0"
           :title="$t('sidebar.collapse') || 'Collapse sidebar'"
@@ -62,7 +76,7 @@
     <!-- Main Navigation Sections -->
     <div 
       class="flex-1 overflow-y-auto overflow-x-hidden py-3 flex flex-col custom-scrollbar" 
-      :class="sidebarCollapsed ? 'px-2 gap-3' : 'px-3 gap-3.5'"
+      :class="effectiveCollapsed ? 'px-2 gap-3' : 'px-3 gap-3.5'"
     >
       <div 
         v-for="(section, sIndex) in menuSections" 
@@ -70,7 +84,7 @@
         class="flex flex-col gap-1"
       >
         <!-- Section Title (Expanded) or Divider (Collapsed) -->
-        <div v-if="!sidebarCollapsed" class="px-2.5 mb-1" :class="sIndex > 0 ? 'pt-2.5 border-t border-outline-variant/30' : ''">
+        <div v-if="!effectiveCollapsed" class="px-2.5 mb-1" :class="sIndex > 0 ? 'pt-2.5 border-t border-outline-variant/30' : ''">
           <p class="text-[10px] font-bold text-outline/75 uppercase tracking-widest select-none">
             {{ section.label }}
           </p>
@@ -83,22 +97,23 @@
           <div 
             v-if="item.disabled"
             class="h-10 flex items-center rounded-xl cursor-not-allowed select-none transition-all duration-150 relative"
-            :class="sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3 text-on-surface-variant/40'"
+            :class="effectiveCollapsed ? 'justify-center px-0' : 'gap-3 px-3 text-on-surface-variant/40'"
             :title="`${item.label} (Simulated feature)`"
           >
             <component :is="item.icon" class="w-4.5 h-4.5 shrink-0 text-on-surface-variant/40" />
-            <span v-if="!sidebarCollapsed" class="text-xs font-medium text-on-surface-variant/40 truncate">{{ item.label }}</span>
-            <span v-if="!sidebarCollapsed" class="ml-auto text-[9px] font-mono border border-outline-variant/30 px-1 py-0.5 rounded text-outline bg-surface-container-high scale-90 origin-right">MOCK</span>
+            <span v-if="!effectiveCollapsed" class="text-xs font-medium text-on-surface-variant/40 truncate">{{ item.label }}</span>
+            <span v-if="!effectiveCollapsed" class="ml-auto text-[9px] font-mono border border-outline-variant/30 px-1 py-0.5 rounded text-outline bg-surface-container-high scale-90 origin-right">MOCK</span>
           </div>
 
           <!-- Expandable Parent Menu Item (with Children) -->
           <div v-else-if="item.children && item.children.length > 0" class="flex flex-col">
             <button
+              type="button"
               @click="handleParentClick(item)"
               class="h-10 flex items-center justify-between rounded-xl transition-all duration-150 text-left cursor-pointer group relative"
-              :title="sidebarCollapsed ? item.label : ''"
+              :title="effectiveCollapsed ? item.label : ''"
               :class="[
-                sidebarCollapsed ? 'justify-center px-0 w-full' : 'px-3',
+                effectiveCollapsed ? 'justify-center px-0 w-full' : 'px-3',
                 isParentActive(item) 
                   ? 'bg-primary/10 text-primary font-semibold shadow-2xs' 
                   : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/60 font-medium'
@@ -110,18 +125,18 @@
                 class="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-primary"
               ></span>
 
-              <div class="flex items-center gap-3 min-w-0" :class="sidebarCollapsed ? 'justify-center' : ''">
+              <div class="flex items-center gap-3 min-w-0" :class="effectiveCollapsed ? 'justify-center' : ''">
                 <component 
                   :is="item.icon" 
                   class="w-4.5 h-4.5 shrink-0 transition-transform duration-200 group-hover:scale-105" 
                   :class="isParentActive(item) ? 'stroke-[2.2px] text-primary' : 'text-on-surface-variant group-hover:text-on-surface'" 
                 />
-                <span v-if="!sidebarCollapsed" class="text-xs truncate">{{ item.label }}</span>
+                <span v-if="!effectiveCollapsed" class="text-xs truncate">{{ item.label }}</span>
               </div>
 
               <!-- Chevron with smooth rotation -->
               <ChevronDown 
-                v-if="!sidebarCollapsed" 
+                v-if="!effectiveCollapsed" 
                 class="w-3.5 h-3.5 transition-transform duration-200 shrink-0"
                 :class="[
                   expandedMenus[item.id] ? 'rotate-180 text-primary' : 'text-outline group-hover:text-on-surface'
@@ -131,10 +146,11 @@
 
             <!-- Nested Submenu Items (Expanded Only) -->
             <div 
-              v-if="!sidebarCollapsed && expandedMenus[item.id]" 
+              v-if="!effectiveCollapsed && expandedMenus[item.id]" 
               class="flex flex-col gap-0.5 ml-4.5 pl-2.5 my-1 border-l border-outline-variant/50 transition-all duration-200 animate-fade-in"
             >
               <button
+                type="button"
                 v-for="sub in item.children"
                 :key="sub.path || sub.tab || sub.section"
                 @click="navigateToSubmenu(item, sub)"
@@ -169,11 +185,12 @@
           <!-- Normal Single Menu Item -->
           <button
             v-else
-            @click="router.push('/' + item.id)"
+            type="button"
+            @click="navigateToItem(item.id)"
             class="h-10 flex items-center rounded-xl transition-all duration-150 text-left cursor-pointer group relative"
-            :title="sidebarCollapsed ? item.label : ''"
+            :title="effectiveCollapsed ? item.label : ''"
             :class="[
-              sidebarCollapsed ? 'justify-center px-0 w-full' : 'gap-3 px-3',
+              effectiveCollapsed ? 'justify-center px-0 w-full' : 'gap-3 px-3',
               isActive(item.id) 
                 ? 'bg-primary/10 text-primary font-semibold shadow-2xs' 
                 : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/60 font-medium'
@@ -190,18 +207,44 @@
               class="w-4.5 h-4.5 shrink-0 transition-transform duration-200 group-hover:scale-105" 
               :class="isActive(item.id) ? 'stroke-[2.2px] text-primary' : 'text-on-surface-variant group-hover:text-on-surface'" 
             />
-            <span v-if="!sidebarCollapsed" class="text-xs truncate">{{ item.label }}</span>
+            <span v-if="!effectiveCollapsed" class="text-xs truncate">{{ item.label }}</span>
           </button>
         </template>
       </div>
     </div>
 
+    <!-- Mobile Quick Actions (Lock Screen / Logout) -->
+    <div 
+      v-if="isMobile && (onLock || onLogout)" 
+      class="border-t border-outline-variant/60 p-3 flex flex-col gap-1 bg-surface-container-low shrink-0"
+    >
+      <button 
+        v-if="onLock"
+        type="button"
+        @click="() => { onClose?.(); onLock?.(); }"
+        class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold text-on-surface-variant hover:bg-surface-container-high cursor-pointer text-left transition-colors"
+      >
+        <Lock class="w-4 h-4 text-primary shrink-0" />
+        <span>{{ $t('auth.lockScreen') }}</span>
+      </button>
+      <button 
+        v-if="onLogout"
+        type="button"
+        @click="() => { onClose?.(); onLogout?.(); }"
+        class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold text-error hover:bg-error-container/20 cursor-pointer text-left transition-colors"
+      >
+        <LogOut class="w-4 h-4 shrink-0" />
+        <span>{{ $t('auth.logoutCashier') }}</span>
+      </button>
+    </div>
+
     <!-- Grounded Minimal Status Footer -->
     <div 
+      v-if="!isMobile"
       class="border-t border-outline-variant/60 shrink-0 bg-surface-container-low transition-all"
-      :class="sidebarCollapsed ? 'p-3 flex justify-center' : 'px-4 py-3'"
+      :class="effectiveCollapsed ? 'p-3 flex justify-center' : 'px-4 py-3'"
     >
-      <div v-if="!sidebarCollapsed" class="flex items-center justify-between text-xs">
+      <div v-if="!effectiveCollapsed" class="flex items-center justify-between text-xs">
         <div class="flex items-center gap-2 min-w-0">
           <span class="relative flex h-2 w-2 shrink-0">
             <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -256,7 +299,10 @@ import {
   ScrollText, 
   UtensilsCrossed, 
   ChevronsUpDown,
-  Tags 
+  Tags,
+  X,
+  Lock,
+  LogOut
 } from 'lucide-vue-next';
 import { useAppViewModel } from '../../viewmodels/useAppViewModel';
 import { t } from '../../i18n';
@@ -266,13 +312,18 @@ const props = withDefaults(defineProps<{
   onLock?: () => void;
   branchName?: string;
   storeName?: string;
+  isMobile?: boolean;
+  onClose?: () => void;
 }>(), {
   branchName: '',
-  storeName: ''
+  storeName: '',
+  isMobile: false
 });
 
 const vm = useAppViewModel();
 const { sidebarCollapsed, userRole } = vm;
+
+const effectiveCollapsed = computed(() => !props.isMobile && sidebarCollapsed.value);
 
 const displayStoreName = computed(() => {
   return props.storeName || vm.settings.value?.name || 'Jenga Store';
@@ -528,32 +579,45 @@ const isSubmenuActive = (item: MenuItem, sub: SubMenuItem) => {
   return currentTab === sub.tab;
 };
 
+const handleContextClick = () => {
+  if (canSwitchContext.value) {
+    router.push('/select-branch');
+    if (props.isMobile) {
+      props.onClose?.();
+    }
+  }
+};
+
+const navigateToFirstChild = (item: MenuItem) => {
+  const firstChild = item.children?.[0];
+  if (firstChild?.path) {
+    router.push(firstChild.path);
+  } else if (firstChild?.section) {
+    router.push({ path: '/' + item.id, query: { section: firstChild.section } });
+  } else if (firstChild?.tab) {
+    router.push({ path: '/' + item.id, query: { tab: firstChild.tab } });
+  } else {
+    router.push('/' + item.id);
+  }
+};
+
 const handleParentClick = (item: MenuItem) => {
-  if (sidebarCollapsed.value) {
+  if (effectiveCollapsed.value) {
     sidebarCollapsed.value = false;
     expandedMenus.value[item.id] = true;
-    if (item.children && item.children[0]?.path) {
-      router.push(item.children[0].path);
-    } else if (item.children && item.children[0]?.section) {
-      router.push({ path: '/' + item.id, query: { section: item.children[0].section } });
-    } else if (item.children && item.children[0]?.tab) {
-      router.push({ path: '/' + item.id, query: { tab: item.children[0].tab } });
-    } else {
-      router.push('/' + item.id);
-    }
+    navigateToFirstChild(item);
     return;
   }
   expandedMenus.value[item.id] = !expandedMenus.value[item.id];
-  if (!isParentActive(item)) {
-    if (item.children && item.children[0]?.path) {
-      router.push(item.children[0].path);
-    } else if (item.children && item.children[0]?.section) {
-      router.push({ path: '/' + item.id, query: { section: item.children[0].section } });
-    } else if (item.children && item.children[0]?.tab) {
-      router.push({ path: '/' + item.id, query: { tab: item.children[0].tab } });
-    } else {
-      router.push('/' + item.id);
-    }
+  if (!props.isMobile && !isParentActive(item)) {
+    navigateToFirstChild(item);
+  }
+};
+
+const navigateToItem = (itemId: string) => {
+  router.push('/' + itemId);
+  if (props.isMobile) {
+    props.onClose?.();
   }
 };
 
@@ -564,6 +628,9 @@ const navigateToSubmenu = (item: MenuItem, sub: SubMenuItem) => {
     router.push({ path: '/' + item.id, query: { section: sub.section } });
   } else {
     router.push({ path: '/' + item.id, query: { tab: sub.tab } });
+  }
+  if (props.isMobile) {
+    props.onClose?.();
   }
 };
 </script>

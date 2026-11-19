@@ -1105,16 +1105,11 @@ const resolvedHistory = computed(() => {
   return filteredTransactions.value;
 });
 
-// Revenue: Sum of all sales (Invoice items) for PAID items only
+// Revenue: Sum of all sales for PAID items only
 const totalInvoiced = computed(() => {
   return filteredTransactions.value
     .filter(t => isPaidOnlyStatus(t.status))
-    .reduce((acc, t) => {
-      if (t.items && t.items.length > 0) {
-        return acc + t.items.reduce((itemSum, item) => itemSum + ((item.quantity * item.product.price) - item.discount), 0);
-      }
-      return acc + Math.max(0, t.total);
-    }, 0);
+    .reduce((acc, t) => acc + Math.max(0, t.total), 0);
 });
 
 const totalUnpaid = computed(() => {
@@ -1138,13 +1133,17 @@ const getTransactionCost = (txn: Transaction) => {
     let unitCost = item.product?.cost || 0;
     if (!unitCost && item.product?.id) {
       const found = vm.products.value.find(p => p.id === item.product.id);
-      if (found && found.cost) unitCost = found.cost;
+      if (found && found.cost) {
+        const factor = found.conversionFactor && found.conversionFactor > 1 ? found.conversionFactor : 1;
+        unitCost = (!item.isWholesale && factor > 1) ? (found.cost / factor) : found.cost;
+      }
     }
     if (!unitCost && item.product?.wholesalePrice) {
-      unitCost = item.product.wholesalePrice;
+      const factor = item.product.conversionFactor && item.product.conversionFactor > 1 ? item.product.conversionFactor : 1;
+      unitCost = (!item.isWholesale && factor > 1) ? (item.product.wholesalePrice / factor) : item.product.wholesalePrice;
     }
     if (!unitCost && item.product?.price) {
-      // Estimated Cost of Goods Sold (70% of retail price) if item cost is unpopulated
+      // Estimated Cost of Goods Sold (70% of selling price) if item cost is unpopulated
       unitCost = item.product.price * 0.70;
     }
     return sum + (unitCost * item.quantity);
@@ -1152,7 +1151,9 @@ const getTransactionCost = (txn: Transaction) => {
 };
 
 const getTransactionProfit = (txn: Transaction) => {
-  if ((txn.status || '').toUpperCase() === 'VOID') return 0;
+  const st = (txn.status || '').toUpperCase();
+  if (st === 'VOID' || st === 'REVERSED') return 0;
+  if (typeof txn.grossProfit === 'number') return txn.grossProfit;
   const cost = getTransactionCost(txn);
   return txn.total - cost;
 };

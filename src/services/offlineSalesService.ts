@@ -17,23 +17,95 @@ export function generateUUID(): string {
 
 // ------------ Product & Customer Offline Persistence ------------ //
 
-export async function cacheBranchProducts(branchId: string, products: Product[]) {
-  if (!isElectron() || !branchId) return
-  try {
-    await (window as any).ipcRenderer.invoke('db:save-products', { branchId, products })
-  } catch (err) {
-    console.error('[Offline Service] Failed to cache products in SQLite:', err)
-  }
+function buildProductsStorageKey(cacheKey: string): string {
+  return `dukapro_products_cache_${cacheKey}`
 }
 
-export async function getCachedBranchProducts(branchId: string): Promise<Product[]> {
-  if (!isElectron() || !branchId) return []
-  try {
-    return await (window as any).ipcRenderer.invoke('db:get-products', { branchId })
-  } catch (err) {
-    console.error('[Offline Service] Failed to get products from SQLite:', err)
-    return []
+export async function cacheBranchProducts(cacheKey: string, products: Product[], clearExisting: boolean = true): Promise<number> {
+  const now = Date.now()
+  if (!cacheKey) return now
+
+  if (isElectron()) {
+    try {
+      const res = await (window as any).ipcRenderer.invoke('db:save-products', {
+        branchId: cacheKey,
+        products,
+        clearExisting
+      })
+      if (res?.syncedAt) {
+        return res.syncedAt
+      }
+    } catch (err) {
+      console.error('[Offline Service] Failed to cache products in SQLite:', err)
+    }
   }
+
+  try {
+    localStorage.setItem(buildProductsStorageKey(cacheKey), JSON.stringify({
+      products,
+      lastSyncedAt: now
+    }))
+  } catch (err) {
+    console.warn('[Offline Service] Failed to save products to localStorage cache:', err)
+  }
+  return now
+}
+
+export async function getCachedBranchProducts(cacheKey: string): Promise<Product[]> {
+  const res = await getCachedProductsWithMeta(cacheKey)
+  return res.products
+}
+
+function isValidCachedProduct(p: any): boolean {
+  return Boolean(p && p.id && typeof p.name === 'string' && p.name.trim() !== '' && !p.purchaseId && !p.saleId)
+}
+
+export async function getCachedProductsWithMeta(cacheKey: string): Promise<{ products: Product[]; lastSyncedAt: number | null }> {
+  if (!cacheKey) return { products: [], lastSyncedAt: null }
+
+  if (isElectron()) {
+    try {
+      const [products, meta] = await Promise.all([
+        (window as any).ipcRenderer.invoke('db:get-products', { branchId: cacheKey }),
+        (window as any).ipcRenderer.invoke('db:get-products-meta', { branchId: cacheKey }).catch(() => null)
+      ])
+      if (Array.isArray(products)) {
+        const validProducts = products.filter(isValidCachedProduct)
+        // If un-restarted SQLite returned legacy polluted rows with no sync metadata yet, ignore invalid cache so it re-seeds cleanly
+        if (validProducts.length < products.length && !meta?.lastSyncedAt) {
+          return { products: [], lastSyncedAt: null }
+        }
+        if (validProducts.length > 0 || meta?.lastSyncedAt) {
+          return {
+            products: validProducts,
+            lastSyncedAt: meta?.lastSyncedAt || null
+          }
+        }
+      }
+    } catch (err) {
+      console.error('[Offline Service] Failed to get products from SQLite:', err)
+    }
+  }
+
+  try {
+    const raw = localStorage.getItem(buildProductsStorageKey(cacheKey))
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed && Array.isArray(parsed.products)) {
+        const validProducts = parsed.products.filter(isValidCachedProduct)
+        if (validProducts.length > 0 || parsed.lastSyncedAt) {
+          return {
+            products: validProducts,
+            lastSyncedAt: parsed.lastSyncedAt || null
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[Offline Service] Failed to read products from localStorage cache:', err)
+  }
+
+  return { products: [], lastSyncedAt: null }
 }
 
 export async function getCachedPaginatedProducts(branchId: string, page: number = 0, size: number = 50, search?: string) {
@@ -46,13 +118,34 @@ export async function getCachedPaginatedProducts(branchId: string, page: number 
   }
 }
 
-export async function updateCachedStock(branchId: string, productId: string, qtyDelta: number) {
-  if (!isElectron() || !branchId) return
-  try {
-    await (window as any).ipcRenderer.invoke('db:update-stock', { branchId, productId, qtyDelta })
-  } catch (err) {
-    console.error('[Offline Service] Failed to update product stock:', err)
+export async function updateCachedStock(cacheKey: string, productId: string, qtyDelta: number) {
+  if (!cacheKey || !productId) return
+  if (isElectron()) {
+    try {
+      await (window as any).ipcRenderer.invoke('db:update-stock', { branchId: cacheKey, productId, qtyDelta })
+    } catch (err) {
+      console.error('[Offline Service] Failed to update product stock in SQLite:', err)
+    }
   }
+
+  try {
+    const raw = localStorage.getItem(buildProductsStorageKey(cacheKey))
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed && Array.isArray(parsed.products)) {
+        let changed = false
+        for (const prod of parsed.products) {
+          if (prod && prod.id === productId) {
+            prod.stock = Math.max(0, (Number(prod.stock) || 0) - qtyDelta)
+            changed = true
+          }
+        }
+        if (changed) {
+          localStorage.setItem(buildProductsStorageKey(cacheKey), JSON.stringify(parsed))
+        }
+      }
+    }
+  } catch (_) {}
 }
 
 export async function cacheBranchCustomers(branchId: string, customers: Customer[]) {
@@ -115,11 +208,28 @@ export async function processOfflineSale(salePayload: any, branchId: string, tok
 
   // 1. Decrement local product stock in SQLite in 0ms
   if (salePayload.items && Array.isArray(salePayload.items)) {
+    let cachedProdsMap: Map<string, any> | null = null;
+    const hasWholesale = salePayload.items.some((it: any) => it.isWholesale);
+    if (hasWholesale) {
+      try {
+        const cachedList = await getCachedBranchProducts(branchId);
+        cachedProdsMap = new Map(cachedList.map((p: any) => [p.id, p]));
+      } catch (_) {}
+    }
+
     for (const item of salePayload.items) {
       const pId = item.productId || item.product?.id
       if (pId) {
         try {
-          await updateCachedStock(branchId, pId, item.quantity || 1)
+          let qtyDelta = Number(item.quantity) || 1;
+          if (item.isWholesale) {
+            const cachedProd = cachedProdsMap?.get(pId);
+            const conv = Number(cachedProd?.conversionFactor ?? item.product?.conversionFactor ?? 1);
+            if (conv > 1) {
+              qtyDelta = qtyDelta * conv;
+            }
+          }
+          await updateCachedStock(branchId, pId, qtyDelta)
         } catch (e) {}
       }
     }

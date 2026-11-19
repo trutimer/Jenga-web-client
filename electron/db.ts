@@ -43,7 +43,7 @@ export function getDB(): Database.Database {
 function initTables(db: Database.Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS branch_products (
-      id TEXT PRIMARY KEY,
+      id TEXT NOT NULL,
       branch_id TEXT NOT NULL,
       name TEXT NOT NULL,
       barcode TEXT,
@@ -53,11 +53,18 @@ function initTables(db: Database.Database) {
       stock REAL,
       min_stock REAL,
       raw_json TEXT NOT NULL,
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (id, branch_id)
     );
 
     CREATE INDEX IF NOT EXISTS idx_products_branch ON branch_products(branch_id);
     CREATE INDEX IF NOT EXISTS idx_products_barcode ON branch_products(barcode);
+
+    CREATE TABLE IF NOT EXISTS cache_metadata (
+      cache_key TEXT PRIMARY KEY,
+      cache_value TEXT,
+      updated_at INTEGER NOT NULL
+    );
 
     CREATE TABLE IF NOT EXISTS branch_customers (
       id TEXT PRIMARY KEY,
@@ -137,6 +144,54 @@ function initTables(db: Database.Database) {
   } catch (_) {}
 
   try {
+    const cols = db.prepare(`PRAGMA table_info(branch_products)`).all() as Array<{ name: string; pk: number }>
+    const pkCols = cols.filter(c => c.pk > 0)
+    if (pkCols.length === 1 && pkCols[0]?.name === 'id') {
+      db.exec(`
+        ALTER TABLE branch_products RENAME TO branch_products_legacy;
+        CREATE TABLE branch_products (
+          id TEXT NOT NULL,
+          branch_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          barcode TEXT,
+          category TEXT,
+          cost REAL,
+          price REAL,
+          stock REAL,
+          min_stock REAL,
+          raw_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (id, branch_id)
+        );
+        INSERT OR IGNORE INTO branch_products (id, branch_id, name, barcode, category, cost, price, stock, min_stock, raw_json, updated_at)
+        SELECT id, branch_id, name, barcode, category, cost, price, stock, min_stock, raw_json, updated_at FROM branch_products_legacy;
+        DROP TABLE branch_products_legacy;
+        CREATE INDEX IF NOT EXISTS idx_products_branch ON branch_products(branch_id);
+        CREATE INDEX IF NOT EXISTS idx_products_barcode ON branch_products(barcode);
+      `)
+    }
+  } catch (_) {}
+
+  try {
+    // One-time cleanup of legacy polluted branch_products entries (from older generic /products interceptor)
+    const schemaRow = db.prepare(`SELECT cache_value FROM cache_metadata WHERE cache_key = 'products_cache_schema_v2'`).get() as { cache_value: string } | undefined
+    if (!schemaRow) {
+      db.exec(`
+        DELETE FROM branch_products;
+        DELETE FROM cache_metadata WHERE cache_key LIKE 'products_synced_at_%';
+      `)
+      db.prepare(`INSERT OR REPLACE INTO cache_metadata (cache_key, cache_value, updated_at) VALUES ('products_cache_schema_v2', '1', ?)`).run(Date.now())
+    } else {
+      db.exec(`
+        DELETE FROM branch_products
+        WHERE name IS NULL OR TRIM(name) = ''
+           OR raw_json LIKE '%"purchaseId":%'
+           OR raw_json LIKE '%"saleId":%';
+      `)
+    }
+  } catch (_) {}
+
+  try {
     // Self-healing outbox reconciliation on database initialization
     const now = Date.now()
     // 1. Resolve duplicates to COMPLETED
@@ -179,12 +234,16 @@ function initTables(db: Database.Database) {
 
 // ----------------- Product Caching & Querying ----------------- //
 
-export function saveBranchProducts(branchId: string, products: any[], clearExisting: boolean = false) {
+export function saveBranchProducts(branchId: string, products: any[], clearExisting: boolean = true) {
   const db = getDB()
   const deleteStmt = db.prepare('DELETE FROM branch_products WHERE branch_id = ?')
   const insertStmt = db.prepare(`
     INSERT OR REPLACE INTO branch_products (id, branch_id, name, barcode, category, cost, price, stock, min_stock, raw_json, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `)
+  const metaStmt = db.prepare(`
+    INSERT OR REPLACE INTO cache_metadata (cache_key, cache_value, updated_at)
+    VALUES (?, ?, ?)
   `)
 
   const now = Date.now()
@@ -193,29 +252,54 @@ export function saveBranchProducts(branchId: string, products: any[], clearExist
       deleteStmt.run(branchId)
     }
     for (const p of prods) {
+      if (!p || !p.id || typeof p.name !== 'string' || p.name.trim() === '') continue
       insertStmt.run(
         p.id,
         branchId,
-        p.name || '',
+        p.name.trim(),
         p.barcode || '',
-        p.category || '',
-        p.cost || 0,
-        p.price || 0,
-        p.stock || 0,
-        p.minStock || 0,
+        p.category || p.categoryName || '',
+        Number(p.cost ?? p.costPrice ?? 0) || 0,
+        Number(p.price ?? p.sellingPrice ?? 0) || 0,
+        Number(p.stock ?? 0) || 0,
+        Number(p.minStock ?? p.reorderLevel ?? 0) || 0,
         JSON.stringify(p),
         now
       )
     }
+    metaStmt.run(`products_synced_at_${branchId}`, String(now), now)
   })
 
   transaction(products)
+  return now
 }
 
 export function getBranchProducts(branchId: string): any[] {
   const db = getDB()
-  const rows = db.prepare('SELECT raw_json FROM branch_products WHERE branch_id = ? ORDER BY name ASC').all(branchId) as { raw_json: string }[]
-  return rows.map(r => JSON.parse(r.raw_json))
+  const rows = db.prepare(`SELECT raw_json FROM branch_products WHERE branch_id = ? AND name IS NOT NULL AND TRIM(name) != '' ORDER BY name ASC`).all(branchId) as { raw_json: string }[]
+  const parsed: any[] = []
+  for (const r of rows) {
+    try {
+      const obj = JSON.parse(r.raw_json)
+      if (obj && obj.id && typeof obj.name === 'string' && obj.name.trim() !== '' && !obj.purchaseId && !obj.saleId) {
+        parsed.push(obj)
+      }
+    } catch (_) {}
+  }
+  return parsed
+}
+
+export function getBranchProductsMeta(branchId: string): { lastSyncedAt: number | null; count: number } {
+  const db = getDB()
+  const metaRow = db.prepare('SELECT cache_value FROM cache_metadata WHERE cache_key = ?').get(`products_synced_at_${branchId}`) as { cache_value: string } | undefined
+  const countRow = db.prepare('SELECT COUNT(*) as count FROM branch_products WHERE branch_id = ?').get(branchId) as { count: number } | undefined
+  const count = countRow ? countRow.count : 0
+  let lastSyncedAt: number | null = metaRow && metaRow.cache_value ? Number(metaRow.cache_value) : null
+  if (!lastSyncedAt && count > 0) {
+    const maxRow = db.prepare('SELECT MAX(updated_at) as max_ts FROM branch_products WHERE branch_id = ?').get(branchId) as { max_ts: number | null } | undefined
+    lastSyncedAt = maxRow?.max_ts || null
+  }
+  return { lastSyncedAt, count }
 }
 
 export function getPaginatedBranchProducts(branchId: string, page: number = 0, size: number = 50, search?: string) {

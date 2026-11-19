@@ -58,7 +58,7 @@
           class="h-10 px-4 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/15 text-primary font-bold text-xs flex items-center gap-2 transition-all cursor-pointer shadow-xs"
           :title="$t('productDetail.restockProduct')"
         >
-          <PlusCircle class="w-4 h-4" />
+          <SlidersHorizontal class="w-4 h-4" />
           <span>{{ $t('productDetail.restockProduct') }}</span>
         </button>
 
@@ -83,6 +83,18 @@
         </button>
       </div>
     </div>
+
+    <!-- PENDING APPROVAL CALLBACK BANNER -->
+    <StockAdjustmentPendingCard
+      v-if="pendingApprovalNotice"
+      mode="banner"
+      :pendingRequest="pendingApprovalNotice"
+      :currency="currency"
+      :canViewApprovals="canViewPendingApprovals"
+      class="mb-6"
+      @close="pendingApprovalNotice = null"
+      @view-approvals="navigateToPendingApprovals"
+    />
 
     <!-- LOADING STATE -->
     <div v-if="isLoading && !product" class="py-24 flex flex-col items-center justify-center relative min-h-[420px]">
@@ -1164,7 +1176,12 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <!-- Retail Price -->
           <div class="space-y-1.5">
-            <label class="font-bold text-on-surface">{{ $t('inventory.retailSellingPrice', { currency }) }}</label>
+            <div class="flex items-center justify-between">
+              <label class="font-bold text-on-surface">{{ $t('inventory.retailSellingPrice', { currency }) }}</label>
+              <span v-if="product.hasBranchOverride" class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                Branch Override Active
+              </span>
+            </div>
             <input 
               type="number"
               v-model="editForm.price"
@@ -1294,29 +1311,53 @@
       </template>
     </Modal>
 
-    <!-- 6. RESTOCK / STOCK MOVEMENT MODAL -->
+    <!-- 6. STOCK ADJUSTMENT MODAL -->
     <Modal
       :isOpen="showRestockModal"
-      :title="restockType === 'DAMAGED' ? $t('inventory.restockDamagedTitle') : $t('inventory.restockTitle')"
-      :subtitle="product?.name"
-      :onClose="() => showRestockModal = false"
+      :title="modalPendingApproval ? $t('inventory.pendingApprovalTitle') : (restockType === 'DAMAGED' ? $t('inventory.restockDamagedTitle') : $t('inventory.restockTitle'))"
+      :subtitle="modalPendingApproval ? $t('inventory.pendingApprovalSubtitle') : (product?.name ? `${product.name} — ${restockType === 'DAMAGED' ? $t('inventory.restockDamagedSubtitle') : $t('inventory.restockSubtitle')}` : (restockType === 'DAMAGED' ? $t('inventory.restockDamagedSubtitle') : $t('inventory.restockSubtitle')))"
+      :onClose="closeRestockModal"
       maxWidth="max-w-lg"
     >
-      <div v-if="product" class="space-y-4 text-xs font-sans">
+      <StockAdjustmentPendingCard
+        v-if="modalPendingApproval"
+        mode="modal"
+        :pendingRequest="modalPendingApproval"
+        :currency="currency"
+        :canViewApprovals="canViewPendingApprovals"
+        @close="closeRestockModal"
+        @view-approvals="navigateToPendingApprovals"
+      />
+
+      <div v-else-if="product" class="space-y-4 text-xs font-sans">
+        <div class="bg-surface-container-low p-3.5 rounded-xl border border-outline-variant/50 space-y-1.5">
+          <div class="flex justify-between">
+            <span class="text-on-surface-variant font-medium">{{ $t('inventory.currentStockLevelLabel') }}</span>
+            <span class="font-mono font-bold text-on-surface bg-surface-container-high px-2 py-0.5 rounded">
+              {{ product.stock }} {{ product.unitOfMeasure || 'PCS' }}
+            </span>
+          </div>
+          <div v-if="restockType === 'DAMAGED'" class="flex justify-between pt-1 border-t border-outline-variant/30">
+            <span class="text-on-surface-variant font-medium">{{ $t('inventory.unitBuyingPriceLabel') }}</span>
+            <span class="font-mono font-bold text-on-surface">{{ formatCurrency(product.cost || 0, currency) }}</span>
+          </div>
+        </div>
+
         <!-- Movement Type Selector -->
         <div class="space-y-1.5">
-          <label class="font-bold text-on-surface">{{ $t('productDetail.colType') }}</label>
+          <label class="font-bold text-on-surface">{{ $t('inventory.restockTypeReason') }}</label>
           <div class="grid grid-cols-3 gap-2">
             <button 
               type="button"
               v-for="tOpt in [
-                { key: 'ADJUSTMENT', label: 'Adjustment' },
-                { key: 'RETURN', label: 'Return' },
-                { key: 'DAMAGED', label: 'Damaged (Loss)' }
+                { key: 'ADJUSTMENT', label: $t('productDetail.filterAdjustment') },
+                { key: 'RETURN', label: $t('productDetail.filterReturn') },
+                { key: 'DAMAGED', label: $t('productDetail.filterDamaged') }
               ]"
               :key="tOpt.key"
               @click="restockType = tOpt.key as any"
-              class="p-2 rounded-xl border font-bold text-center text-xs transition-all cursor-pointer"
+              :disabled="isSubmitting"
+              class="p-2 rounded-xl border font-bold text-center text-xs transition-all cursor-pointer disabled:opacity-50"
               :class="restockType === tOpt.key 
                 ? (tOpt.key === 'DAMAGED' ? 'bg-error text-white border-error shadow-xs' : 'bg-primary text-white border-primary shadow-xs') 
                 : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:bg-surface-container'"
@@ -1324,20 +1365,24 @@
               {{ tOpt.label }}
             </button>
           </div>
+          <p v-if="restockType !== 'DAMAGED'" class="text-[11px] text-on-surface-variant leading-snug">
+            {{ restockType === 'RETURN' ? $t('inventory.adjustmentReturnHint') : $t('inventory.adjustmentDeductionHint') }}
+          </p>
         </div>
 
         <!-- Quantity Input -->
         <div class="space-y-1.5">
           <label class="font-bold text-on-surface">
-            {{ restockType === 'DAMAGED' ? 'Units to Write-off (Loss) *' : 'Units to Add to Stock *' }}
+            {{ restockType === 'DAMAGED' ? $t('inventory.unitsDamagedToDeduct') : (restockType === 'RETURN' ? $t('inventory.unitsReturned') : $t('inventory.unitsToAdjust')) }}
           </label>
           <div class="relative">
             <input 
               type="number"
               v-model="restockQty"
-              placeholder="e.g. 50"
+              :disabled="isSubmitting"
+              placeholder="e.g. 5"
               min="1"
-              class="w-full p-2.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface font-mono font-bold text-xs outline-none focus:border-primary"
+              class="w-full p-2.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface font-mono font-bold text-xs outline-none focus:border-primary disabled:opacity-50"
             />
             <span class="absolute right-3 top-1/2 -translate-y-1/2 text-outline font-bold">
               {{ product.unitOfMeasure || 'PCS' }}
@@ -1347,19 +1392,36 @@
 
         <!-- Notes / Reason -->
         <div class="space-y-1.5">
-          <label class="font-bold text-on-surface">{{ $t('common.notes') }}</label>
+          <label class="font-bold text-on-surface">
+            {{ restockType === 'DAMAGED' ? $t('inventory.damageReasonNotes') : $t('inventory.adjustmentReasonNotes') }}
+          </label>
           <textarea 
             v-model="restockNotes"
+            :disabled="isSubmitting"
             rows="2"
-            placeholder="Reason for movement or reference notes..."
-            class="w-full p-2.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface text-xs outline-none focus:border-primary resize-none"
+            :placeholder="restockType === 'DAMAGED' ? $t('inventory.damageNotesPlaceholder') : $t('inventory.adjustmentNotesPlaceholder')"
+            class="w-full p-2.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface text-xs outline-none focus:border-primary resize-none disabled:opacity-50"
           ></textarea>
+        </div>
+
+        <!-- Loss Warning Banner when DAMAGED is selected -->
+        <div v-if="restockType === 'DAMAGED'" class="p-3 bg-error/10 border border-error/20 rounded-xl text-xs text-error flex items-start gap-2.5">
+          <AlertTriangle class="w-4 h-4 shrink-0 mt-0.5" />
+          <div class="space-y-0.5">
+            <span class="font-bold block">{{ $t('inventory.damagedLossWarningTitle') }}</span>
+            <span class="leading-relaxed text-[11.5px]">
+              {{ $t('inventory.damagedLossWarningDesc', {
+                qty: Number(restockQty) || 0,
+                amount: formatCurrency(((Number(restockQty) || 0) * (product.cost || 0)), currency)
+              }) }}
+            </span>
+          </div>
         </div>
       </div>
 
-      <template #footer>
+      <template v-if="!modalPendingApproval" #footer>
         <button 
-          @click="showRestockModal = false"
+          @click="closeRestockModal"
           :disabled="isSubmitting"
           class="px-4 py-2 rounded-xl border border-outline-variant text-on-surface-variant font-bold text-xs cursor-pointer hover:bg-surface-container"
         >
@@ -1372,7 +1434,7 @@
           :class="restockType === 'DAMAGED' ? 'bg-error hover:bg-error/90' : 'bg-primary hover:opacity-95'"
         >
           <RotateCw v-if="isSubmitting" class="w-3.5 h-3.5 animate-spin" />
-          <span>{{ isSubmitting ? $t('common.processing') : (restockType === 'DAMAGED' ? 'Record Damaged Loss' : 'Update Stock') }}</span>
+          <span>{{ isSubmitting ? $t('common.processing') : (restockType === 'DAMAGED' ? $t('inventory.writeOffDamagedBtn') : $t('inventory.addToStockBtn')) }}</span>
         </button>
       </template>
     </Modal>
@@ -1537,7 +1599,7 @@
 
         <!-- Below Cost Guard Notice -->
         <div 
-          v-if="product.cost > 0 && modalPreviewNetPrice < product.cost"
+          v-if="effectiveUnitCost > 0 && modalPreviewNetPrice < effectiveUnitCost"
           class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-800 dark:text-amber-300 text-xs space-y-1"
         >
           <div class="flex items-center gap-1.5 font-bold">
@@ -1545,7 +1607,7 @@
             <span>Below Cost Warning</span>
           </div>
           <p class="text-[11px] leading-relaxed">
-            Effective price ({{ formatCurrency(modalPreviewNetPrice, currency) }}) is lower than purchase cost ({{ formatCurrency(product.cost, currency) }}).
+            Effective price ({{ formatCurrency(modalPreviewNetPrice, currency) }}) is lower than unit purchase cost ({{ formatCurrency(effectiveUnitCost, currency) }}).
           </p>
         </div>
       </div>
@@ -1663,12 +1725,18 @@ import { branchPricingService, type ProductDiscountPayload } from '../services/b
 import Modal from '../components/common/Modal.vue';
 import JengaLoader from '../components/common/JengaLoader.vue';
 import AnimatedNumber from '../components/common/AnimatedNumber.vue';
+import StockAdjustmentPendingCard from '../components/inventory/StockAdjustmentPendingCard.vue';
+import {
+  isPendingApprovalResponse,
+  buildPendingStockAdjustmentInfo,
+  isStockAdjustmentDeduction,
+  type PendingStockAdjustmentInfo
+} from '../utils/stockAdjustment';
 import { 
   ArrowLeft, 
   ChevronRight, 
   RotateCw, 
   Pencil, 
-  PlusCircle, 
   Tag, 
   TrendingUp, 
   Layers, 
@@ -1800,6 +1868,14 @@ const modalPreviewDiscountAmount = computed(() => {
   return Math.min(basePrice, Math.max(0, rate));
 });
 
+const effectiveUnitCost = computed(() => {
+  const p = product.value;
+  if (!p) return 0;
+  const rawCost = Number(p.cost) || 0;
+  const factor = Number(p.conversionFactor) && Number(p.conversionFactor) > 1 ? Number(p.conversionFactor) : 1;
+  return factor > 1 ? (rawCost / factor) : rawCost;
+});
+
 const modalPreviewNetPrice = computed(() => {
   if (!product.value) return 0;
   const basePrice = Number(product.value.price) || 0;
@@ -1808,7 +1884,7 @@ const modalPreviewNetPrice = computed(() => {
 
 const modalPreviewMarginPct = computed(() => {
   if (!product.value) return 0;
-  const cost = Number(product.value.cost) || 0;
+  const cost = effectiveUnitCost.value;
   const net = modalPreviewNetPrice.value;
   if (net <= 0) return 0;
   return ((net - cost) / net) * 100;
@@ -1830,7 +1906,7 @@ const promotionalMarginPct = computed(() => {
   const p = product.value;
   if (!p) return 0;
   const promoP = promotionalPrice.value;
-  const cost = Number(p.cost) || 0;
+  const cost = effectiveUnitCost.value;
   if (promoP <= 0) return 0;
   return ((promoP - cost) / promoP) * 100;
 });
@@ -1874,15 +1950,17 @@ const matchedSupplier = computed(() => {
 const pricingAnalysis = computed(() => {
   const p = product.value;
   if (!p) return { unitProfit: 0, marginPct: 0, markupPct: 0, wholesaleMarginPct: 0, costPct: 50 };
-  const cost = Number(p.cost) || 0;
+  const rawCost = Number(p.cost) || 0;
+  const factor = Number(p.conversionFactor) && Number(p.conversionFactor) > 1 ? Number(p.conversionFactor) : 1;
+  const unitCost = factor > 1 ? (rawCost / factor) : rawCost;
   const price = Number(p.price) || 0;
   const wholesale = Number(p.wholesalePrice) || 0;
 
-  const unitProfit = price - cost;
+  const unitProfit = price - unitCost;
   const marginPct = price > 0 ? (unitProfit / price) * 100 : 0;
-  const markupPct = cost > 0 ? (unitProfit / cost) * 100 : 0;
-  const wholesaleMarginPct = wholesale > 0 ? ((wholesale - cost) / wholesale) * 100 : 0;
-  const costPct = price > 0 ? (cost / price) * 100 : 50;
+  const markupPct = unitCost > 0 ? (unitProfit / unitCost) * 100 : 0;
+  const wholesaleMarginPct = wholesale > 0 ? ((wholesale - rawCost) / wholesale) * 100 : 0;
+  const costPct = price > 0 ? (unitCost / price) * 100 : 50;
 
   return {
     unitProfit,
@@ -2429,8 +2507,8 @@ const handleSaveEdit = async () => {
     product.value = {
       ...p,
       name: updated.name || payload.name,
-      price: Number(updated.sellingPrice || payload.sellingPrice),
-      cost: Number(updated.costPrice || payload.costPrice),
+      price: Number(updated.sellingPrice !== undefined ? updated.sellingPrice : payload.sellingPrice),
+      cost: Number(updated.costPrice !== undefined ? updated.costPrice : payload.costPrice),
       minStock: Number(updated.reorderLevel ?? payload.reorderLevel),
       barcode: updated.barcode || payload.barcode || '',
       wholesaleBarcode: updated.wholesaleBarcode || payload.wholesaleBarcode || '',
@@ -2438,17 +2516,28 @@ const handleSaveEdit = async () => {
       unitOfMeasure: updated.unitOfMeasure || payload.unitOfMeasure,
       wholesalePrice: updated.wholesalePrice ? Number(updated.wholesalePrice) : undefined,
       conversionFactor: updated.conversionFactor ? Number(updated.conversionFactor) : undefined,
-      expiryDate: updated.expiryDate || payload.expiryDate
+      expiryDate: updated.expiryDate || payload.expiryDate,
+      hasBranchOverride: !!updated.hasBranchOverride
     };
 
-    // Update vm.products global state
+    // Update vm.products global state & persist local cache
     const idx = vm.products.value.findIndex(item => item.id === p.id);
     if (idx !== -1 && product.value) {
       vm.products.value[idx] = { ...product.value };
+      vm.persistProductsCache().catch(() => {});
     }
 
     showToast(t('productDetail.editSuccess'), 'success');
     showEditModal.value = false;
+
+    // Refresh branch pricing rows and summary
+    try {
+      await loadBranchPricingData();
+      if (p.id) {
+        const s = await api.get<ProductSummary>(`/api/products/${p.id}/summary`);
+        if (s) productSummary.value = s;
+      }
+    } catch (_) {}
   } catch (err: any) {
     showToast(err.message || 'Failed to update product', 'error');
   } finally {
@@ -2456,16 +2545,40 @@ const handleSaveEdit = async () => {
   }
 };
 
-// Restock Modal Actions
+// Stock Adjustment Modal Actions & Pending Approval State
+const modalPendingApproval = ref<PendingStockAdjustmentInfo | null>(null);
+const pendingApprovalNotice = ref<PendingStockAdjustmentInfo | null>(null);
+
+const canViewPendingApprovals = computed(() =>
+  vm.userRole.value === 'ADMIN' ||
+  vm.userRole.value === 'SUPER_ADMIN' ||
+  vm.hasPermission('maker_checker:view') ||
+  vm.hasPermission('maker_checker:approve')
+);
+
+const navigateToPendingApprovals = () => {
+  showRestockModal.value = false;
+  modalPendingApproval.value = null;
+  router.push({ path: '/settings', query: { section: 'maker-checker', tab: 'pending' } });
+};
+
+const closeRestockModal = () => {
+  if (!isSubmitting.value) {
+    showRestockModal.value = false;
+    modalPendingApproval.value = null;
+  }
+};
+
 const openRestockModal = () => {
   restockType.value = 'ADJUSTMENT';
   restockQty.value = '';
   restockNotes.value = '';
+  modalPendingApproval.value = null;
   showRestockModal.value = true;
 };
 
 const handleSaveRestock = async () => {
-  if (!product.value) return;
+  if (!product.value || isSubmitting.value) return;
   const p = product.value;
   const qtyNum = parseFloat(restockQty.value);
 
@@ -2474,8 +2587,19 @@ const handleSaveRestock = async () => {
     return;
   }
 
-  if (restockType.value === 'DAMAGED' && qtyNum > p.stock) {
-    showToast(`Cannot write off ${qtyNum} units: current stock is only ${p.stock}`, 'error');
+  if (isStockAdjustmentDeduction(restockType.value) && qtyNum > p.stock) {
+    showToast(
+      t('inventory.insufficientStockAdjustment', {
+        qty: qtyNum,
+        stock: p.stock
+      }),
+      'error'
+    );
+    return;
+  }
+
+  if (restockType.value === 'DAMAGED' && (!p.cost || p.cost <= 0)) {
+    showToast(`Product '${p.name}' has no valid buying price (cost price). A cost price is required to book the financial loss.`, 'error');
     return;
   }
 
@@ -2489,14 +2613,28 @@ const handleSaveRestock = async () => {
 
     const res: any = await api.post(`/api/products/${p.id}/stock-movement`, payload);
 
-    if (res?.status === 'PENDING_APPROVAL') {
-      showToast(res.message || 'Stock adjustment submitted for Store Owner/Admin approval.', 'info');
-      showRestockModal.value = false;
+    if (isPendingApprovalResponse(res)) {
+      const pendingInfo = buildPendingStockAdjustmentInfo(res, {
+        productName: p.name,
+        movementType: restockType.value,
+        quantity: qtyNum,
+        fallbackMessage: t('inventory.pendingApprovalDefaultMsg')
+      });
+      modalPendingApproval.value = pendingInfo;
+      pendingApprovalNotice.value = pendingInfo;
+      showToast(
+        pendingInfo.requestNumber
+          ? `${pendingInfo.message} (#${pendingInfo.requestNumber})`
+          : pendingInfo.message,
+        'warning',
+        7000
+      );
+      window.dispatchEvent(new CustomEvent('refresh-pending-approvals'));
       return;
     }
 
     // Locally update product stock
-    const isDeduction = restockType.value === 'DAMAGED';
+    const isDeduction = isStockAdjustmentDeduction(restockType.value);
     const delta = isDeduction ? -qtyNum : qtyNum;
     const newStock = Math.max(0, p.stock + delta);
 
@@ -2512,13 +2650,18 @@ const handleSaveRestock = async () => {
       vm.products.value[idx] = { ...product.value };
     }
 
-    showToast(t('productDetail.restockSuccess'), 'success');
+    showToast(
+      restockType.value === 'DAMAGED'
+        ? t('toasts.damagedStockSuccess')
+        : t('productDetail.restockSuccess'),
+      'success'
+    );
     showRestockModal.value = false;
 
     // Refresh stock movements in background
     fetchData();
   } catch (err: any) {
-    showToast('Failed to record stock movement: ' + (err.message || err), 'error');
+    showToast('Failed to record stock adjustment: ' + (err.message || err), 'error');
   } finally {
     isSubmitting.value = false;
   }
@@ -2535,7 +2678,7 @@ const handleDeleteProduct = async () => {
     await api.delete(`/api/products/${product.value.id}`);
     showToast(t('toasts.productDeletedSuccess'), 'success');
     showDeleteModal.value = false;
-    await vm.fetchProducts();
+    await vm.fetchProducts(undefined, { force: true });
     router.push('/inventory');
   } catch (err: any) {
     console.error('Failed to delete product:', err);

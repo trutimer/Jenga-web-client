@@ -46,6 +46,8 @@ export interface CartItem {
   discountPercent?: number; // percentage discount applied (0-100)
   discountType?: 'PERCENTAGE' | 'FIXED_AMOUNT';
   discountAmount?: number;
+  subtotal?: number;
+  profit?: number;
   isWholesale?: boolean;
   hasPredefinedDiscount?: boolean;
   predefinedDiscountLabel?: string;
@@ -60,6 +62,7 @@ export interface Transaction {
   discount: number;
   tax: number;
   total: number;
+  grossProfit?: number;
   paymentMethod: 'Cash' | 'Card' | 'M-Pesa' | 'On Credit' | 'CREDIT' | string;
   amountReceived: number;
   changeDue: number;
@@ -79,6 +82,7 @@ export interface Transaction {
     identifier?: string;
     pin: string;
   };
+  requiresSupervisorApproval?: boolean;
 }
 
 export type PurchaseStatus = 'COMPLETED' | 'PARTIALLY_RETURNED' | 'REVERSED';

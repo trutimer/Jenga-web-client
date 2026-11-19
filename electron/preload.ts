@@ -4,6 +4,7 @@ const ALLOWED_INVOKE_CHANNELS = new Set([
   'get-fingerprint',
   'db:save-products',
   'db:get-products',
+  'db:get-products-meta',
   'db:get-paginated-products',
   'db:update-stock',
   'db:save-customers',
