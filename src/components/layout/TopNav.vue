@@ -176,6 +176,24 @@
               </div>
             </button>
 
+            <!-- Device Management Module -->
+            <button 
+              v-if="canAccessDevicesModule"
+              @click="navigateToModule('/devices')"
+              class="flex flex-col gap-1 p-3 rounded-xl border transition-colors text-left group cursor-pointer"
+              :class="currentView === 'devices' ? 'border-primary bg-primary-container/20' : 'border-outline-variant/60 bg-surface-container-lowest hover:border-primary'"
+            >
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-on-surface group-hover:text-primary transition-colors flex items-center gap-1.5">
+                  <MonitorSmartphone class="w-3.5 h-3.5 text-primary" />
+                  {{ $t('sidebar.devices') }}
+                </span>
+              </div>
+              <div class="flex flex-wrap gap-1 mt-1">
+                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-surface-container-high text-on-surface-variant">{{ $t('common.view').toUpperCase() }}</span>
+              </div>
+            </button>
+
             <!-- Finance Module -->
             <button 
               v-if="vm.hasPermission('finance:view')"
@@ -213,8 +231,8 @@
 
     <!-- Trailing Actions -->
     <div class="flex items-center gap-3 ml-auto">
-      <!-- Notifications (Admins & Managers only) -->
-      <NotificationDropdown v-if="isStoreAdminOrManager" />
+      <!-- Notifications (Admins, Managers & Cashiers) -->
+      <NotificationDropdown v-if="isStoreAdminOrManager || userRole === 'CASHIER'" />
 
       <!-- License Expiry Display Button (Web only - hidden on Desktop/Electron) -->
       <button 
@@ -229,6 +247,26 @@
         <Clock class="w-4 h-4" :class="isWithin3Months ? 'text-error' : 'text-primary'" />
         <span>
           {{ daysUntilExpiry !== null && daysUntilExpiry <= 30 ? $t('topNav.licenseExpiresIn', { days: daysUntilExpiry }) : $t('topNav.licenseExpiresOn', { date: formattedExpiryDate }) }}
+        </span>
+      </button>
+
+      <!-- Cashier Drawer & Reversal Approvals Button -->
+      <button
+        v-if="userRole === 'CASHIER'"
+        @click="vm.showCashierApprovalsModal.value = true"
+        class="hidden sm:flex items-center px-3.5 h-10 rounded-full font-semibold text-xs transition-all cursor-pointer gap-2 border shadow-xs"
+        :class="vm.pendingCashierApprovals.value.length > 0
+          ? 'bg-amber-500/15 text-amber-800 border-amber-500/40 hover:bg-amber-500/25'
+          : 'bg-surface-container text-on-surface border-outline-variant hover:bg-surface-variant'"
+        :title="$t('cashierApprovals.modalTitle') || 'Cashier Drawer Approvals'"
+      >
+        <ShieldCheck class="w-4 h-4 text-primary" />
+        <span>{{ $t('cashierApprovals.navBtn') || 'Approvals' }}</span>
+        <span
+          v-if="vm.pendingCashierApprovals.value.length > 0"
+          class="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black bg-amber-600 text-white animate-pulse leading-none"
+        >
+          {{ vm.pendingCashierApprovals.value.length }}
         </span>
       </button>
 
@@ -550,13 +588,15 @@ import {
   Truck,
   BarChart3,
   UserCog,
+  MonitorSmartphone,
   Landmark,
   ShoppingBag,
   Store,
   ArrowRight,
   Loader2,
   HelpCircle,
-  Globe
+  Globe,
+  ShieldCheck
 } from 'lucide-vue-next';
 
 defineProps<{
@@ -652,6 +692,9 @@ const fetchLicenseInfo = async () => {
 
 onMounted(() => {
   fetchLicenseInfo();
+  if (vm.userRole.value === 'CASHIER') {
+    vm.fetchPendingCashierApprovals({ suppressToast: true });
+  }
 });
 
 watch(() => activeBranchId.value, () => {
@@ -717,6 +760,19 @@ const isAdmin = computed(() => {
 const isStoreAdminOrManager = computed(() => {
   const role = vm.userRole.value || localStorage.getItem('cashierRole');
   return role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'MANAGER';
+});
+
+const canAccessDevicesModule = computed(() => {
+  const role = vm.userRole.value || localStorage.getItem('cashierRole');
+  return (
+    role === 'ADMIN' ||
+    role === 'SUPER_ADMIN' ||
+    vm.hasPermission('devices:view') ||
+    vm.hasPermission('devices:manage') ||
+    vm.hasPermission('devices:deactivate') ||
+    vm.hasPermission('device:view') ||
+    vm.hasPermission('device:manage')
+  );
 });
 
 const currentView = computed(() => {

@@ -277,6 +277,7 @@ import {
   Truck, 
   Users, 
   UserCog, 
+  MonitorSmartphone,
   BarChart3, 
   Landmark, 
   FileSpreadsheet, 
@@ -422,6 +423,16 @@ const canAccessMakerChecker = computed(() =>
   vm.hasPermission('maker_checker:manage_policies')
 );
 
+const canAccessDevices = computed(() =>
+  userRole.value === 'ADMIN' ||
+  userRole.value === 'SUPER_ADMIN' ||
+  vm.hasPermission('devices:view') ||
+  vm.hasPermission('devices:manage') ||
+  vm.hasPermission('devices:deactivate') ||
+  vm.hasPermission('device:view') ||
+  vm.hasPermission('device:manage')
+);
+
 const menuItems = computed<MenuItem[]>(() => {
   const inventoryChildren: SubMenuItem[] = [];
   if (canAccessInventory.value) {
@@ -466,6 +477,7 @@ const menuItems = computed<MenuItem[]>(() => {
     { id: 'suppliers', label: t('sidebar.suppliers'), icon: Truck },
     { id: 'customers', label: t('sidebar.customers'), icon: Users },
     { id: 'users', label: t('sidebar.users'), icon: UserCog },
+    { id: 'devices', label: t('sidebar.devices'), icon: MonitorSmartphone },
     { id: 'reports', label: t('sidebar.reports'), icon: BarChart3 },
     { 
       id: 'finance', 
@@ -497,6 +509,9 @@ const menuItems = computed<MenuItem[]>(() => {
     if (item.id === 'finance') {
       return userRole.value === 'ADMIN' || userRole.value === 'SUPER_ADMIN' || vm.hasPermission('finance:view');
     }
+    if (item.id === 'devices') {
+      return canAccessDevices.value;
+    }
     if (item.adminOnly) {
       return userRole.value === 'ADMIN' || userRole.value === 'SUPER_ADMIN';
     }
@@ -508,7 +523,7 @@ const menuSections = computed<MenuSection[]>(() => {
   const all = menuItems.value;
   const mainIds = ['dashboard', 'checkout'];
   const opIds = ['inventory_group', 'warehouses', 'suppliers', 'customers'];
-  const mgmtIds = ['users', 'reports', 'finance', 'settings'];
+  const mgmtIds = ['users', 'devices', 'reports', 'finance', 'settings'];
 
   const sections: MenuSection[] = [];
 

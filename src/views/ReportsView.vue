@@ -36,6 +36,7 @@
             <option value="sales">{{ $t('reports.salesOperations') }}</option>
             <option value="inventory">{{ $t('reports.inventoryStatus') }}</option>
             <option value="suppliers">{{ $t('reports.suppliersOverview') }}</option>
+            <option value="expenses">{{ $t('reports.expenseOperations') }}</option>
           </select>
         </div>
 
@@ -58,7 +59,7 @@
           <input 
             type="date"
             v-model="fromDate"
-            :disabled="reportCategory !== 'sales' && !(reportCategory === 'inventory' && inventoryReportType === 'restock')"
+            :disabled="reportCategory !== 'sales' && reportCategory !== 'expenses' && !(reportCategory === 'inventory' && inventoryReportType === 'restock')"
             class="w-full bg-surface-container-low border border-outline-variant text-xs font-bold text-on-surface hover:bg-surface-container-high disabled:opacity-50 disabled:cursor-not-allowed transition-colors rounded-lg px-3 py-2 outline-none"
           />
         </div>
@@ -69,7 +70,7 @@
           <input 
             type="date"
             v-model="toDate"
-            :disabled="reportCategory !== 'sales' && !(reportCategory === 'inventory' && inventoryReportType === 'restock')"
+            :disabled="reportCategory !== 'sales' && reportCategory !== 'expenses' && !(reportCategory === 'inventory' && inventoryReportType === 'restock')"
             class="w-full bg-surface-container-low border border-outline-variant text-xs font-bold text-on-surface hover:bg-surface-container-high disabled:opacity-50 disabled:cursor-not-allowed transition-colors rounded-lg px-3 py-2 outline-none"
           />
         </div>
@@ -105,8 +106,22 @@
           </select>
         </div>
 
+        <!-- 5c. Expense Source Filter (Expense Operations category only) -->
+        <div class="flex flex-col gap-1.5" v-if="reportCategory === 'expenses'">
+          <label class="text-[10px] font-mono font-bold text-on-surface-variant uppercase tracking-wider">{{ $t('reports.expenseSource') }}</label>
+          <select 
+            v-model="expenseSourceFilter"
+            class="w-full bg-surface-container-low border border-outline-variant text-xs font-bold text-on-surface hover:bg-surface-container-high transition-colors rounded-lg px-3 py-2.5 outline-none cursor-pointer"
+          >
+            <option value="ALL">{{ $t('reports.allExpenseSources') }}</option>
+            <option value="CASH_MOVEMENT">{{ $t('reports.expenseSourceCashPayout') }}</option>
+            <option value="DIRECT">{{ $t('reports.expenseSourceDirect') }}</option>
+            <option value="LOSSES">{{ $t('reports.expenseSourceLosses') }}</option>
+          </select>
+        </div>
+
         <!-- 6. Submit Filter Button -->
-        <div class="flex flex-col gap-1.5" :class="reportCategory === 'sales' ? '' : 'sm:col-span-2 md:col-span-1'">
+        <div class="flex flex-col gap-1.5" :class="(reportCategory === 'sales' || reportCategory === 'expenses' || (reportCategory === 'inventory' && inventoryReportType === 'restock')) ? '' : 'sm:col-span-2 md:col-span-1'">
           <label class="hidden md:block text-[10px] font-mono font-bold text-transparent select-none uppercase tracking-wider">Submit</label>
           <button 
             @click="applyFilters"
@@ -182,58 +197,50 @@
         <!-- SALES REPORT CATEGORY CONTENT -->
         <template v-if="reportCategory === 'sales'">
           <!-- Quick Metrics (4 columns for Sales & Profits) -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             
             <!-- Revenue (PAID & PARTIAL) -->
-            <div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant shadow-sm select-none relative overflow-hidden">
-              <div class="flex justify-between items-start">
-                <div class="min-w-0">
-                  <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400 block truncate">{{ $t('reports.paidRevenue') }}</span>
-                  <p class="text-lg sm:text-xl lg:text-lg xl:text-xl 2xl:text-2xl font-black font-mono text-emerald-600 tracking-tight amount-kpi truncate mt-1">{{ formatCurrency(totalInvoiced, currency) }}</p>
-                </div>
-                <Coins class="w-5 h-5 text-emerald-600/70 shrink-0 ml-2" />
+            <div class="bg-surface-container-lowest p-3.5 sm:p-4 rounded-xl border border-outline-variant shadow-sm select-none relative overflow-hidden">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400 truncate">{{ $t('reports.paidRevenue') }}</span>
+                <Coins class="w-4 h-4 text-emerald-600/70 shrink-0" />
               </div>
+              <p class="text-sm sm:text-base xl:text-base 2xl:text-lg font-black font-mono text-emerald-600 tracking-tight break-words leading-snug mt-1.5">{{ formatCurrency(totalInvoiced, currency) }}</p>
               <div class="text-[10px] text-on-surface-variant/80 font-semibold mt-2">{{ $t('reports.realizedIncomeDesc') }}</div>
             </div>
 
             <!-- Unpaid Receivables -->
-            <div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant shadow-sm select-none relative overflow-hidden">
-              <div class="flex justify-between items-start">
-                <div class="min-w-0">
-                  <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400 block truncate">{{ $t('reports.unpaidReceivables') }}</span>
-                  <p class="text-lg sm:text-xl lg:text-lg xl:text-xl 2xl:text-2xl font-black font-mono text-amber-600 tracking-tight amount-kpi truncate mt-1">{{ formatCurrency(totalUnpaid, currency) }}</p>
-                </div>
-                <Clock class="w-5 h-5 text-amber-600/70 shrink-0 ml-2" />
+            <div class="bg-surface-container-lowest p-3.5 sm:p-4 rounded-xl border border-outline-variant shadow-sm select-none relative overflow-hidden">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400 truncate">{{ $t('reports.unpaidReceivables') }}</span>
+                <Clock class="w-4 h-4 text-amber-600/70 shrink-0" />
               </div>
+              <p class="text-sm sm:text-base xl:text-base 2xl:text-lg font-black font-mono text-amber-600 tracking-tight break-words leading-snug mt-1.5">{{ formatCurrency(totalUnpaid, currency) }}</p>
               <div class="text-[10px] text-amber-700/80 font-semibold mt-2">{{ $t('reports.outstandingCreditDesc') }}</div>
             </div>
 
             <!-- Voided / Reversed Sales -->
-            <div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant shadow-sm select-none relative overflow-hidden">
-              <div class="flex justify-between items-start">
-                <div class="min-w-0">
-                  <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-rose-700 dark:text-rose-400 block truncate">{{ $t('reports.voidedReversed') }}</span>
-                  <p class="text-lg sm:text-xl lg:text-lg xl:text-xl 2xl:text-2xl font-black font-mono text-rose-600 tracking-tight amount-kpi truncate mt-1">{{ formatCurrency(totalVoided, currency) }}</p>
-                </div>
-                <Ban class="w-5 h-5 text-rose-600/70 shrink-0 ml-2" />
+            <div class="bg-surface-container-lowest p-3.5 sm:p-4 rounded-xl border border-outline-variant shadow-sm select-none relative overflow-hidden">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-rose-700 dark:text-rose-400 truncate">{{ $t('reports.voidedReversed') }}</span>
+                <Ban class="w-4 h-4 text-rose-600/70 shrink-0" />
               </div>
+              <p class="text-sm sm:text-base xl:text-base 2xl:text-lg font-black font-mono text-rose-600 tracking-tight break-words leading-snug mt-1.5">{{ formatCurrency(totalVoided, currency) }}</p>
               <div class="text-[10px] text-rose-700/80 font-semibold mt-2">{{ $t('reports.cancelledTotalsDesc') }}</div>
             </div>
 
             <!-- Profit / Loss Card -->
-            <div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant shadow-sm select-none relative overflow-hidden">
-              <div class="flex justify-between items-start">
-                <div class="min-w-0">
-                  <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-on-surface-variant block truncate">{{ $t('reports.profitLoss') }}</span>
-                  <p 
-                    class="text-lg sm:text-xl lg:text-lg xl:text-xl 2xl:text-2xl font-black font-mono tracking-tight amount-kpi truncate mt-1"
-                    :class="totalProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'"
-                  >
-                    {{ totalProfit >= 0 ? '+' : '' }}{{ formatCurrency(totalProfit, currency) }}
-                  </p>
-                </div>
-                <TrendingUp class="w-5 h-5 shrink-0 ml-2" :class="totalProfit >= 0 ? 'text-emerald-600/70' : 'text-rose-600/70'" />
+            <div class="bg-surface-container-lowest p-3.5 sm:p-4 rounded-xl border border-outline-variant shadow-sm select-none relative overflow-hidden">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-on-surface-variant truncate">{{ $t('reports.profitLoss') }}</span>
+                <TrendingUp class="w-4 h-4 shrink-0" :class="totalProfit >= 0 ? 'text-emerald-600/70' : 'text-rose-600/70'" />
               </div>
+              <p 
+                class="text-sm sm:text-base xl:text-base 2xl:text-lg font-black font-mono tracking-tight break-words leading-snug mt-1.5"
+                :class="totalProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'"
+              >
+                {{ totalProfit >= 0 ? '+' : '' }}{{ formatCurrency(totalProfit, currency) }}
+              </p>
               <div class="text-[10px] text-on-surface-variant/80 font-semibold mt-2">{{ $t('reports.netProfitDesc') }}</div>
             </div>
 
@@ -307,7 +314,14 @@
                     <td class="p-4 text-center pr-6">
                       <!-- Dynamic status pill -->
                       <span 
-                        v-if="(txn.status || 'PAID').toUpperCase() === 'PAID' || (txn.status || '').toUpperCase() === 'SUCCESS' || (txn.status || '').toUpperCase() === 'COMPLETED'"
+                        v-if="txn.hasPendingReversal || (txn.status || '').toUpperCase() === 'PENDING_APPROVAL'"
+                        class="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-amber-500/10 text-amber-800 dark:text-amber-400 text-[10px] font-bold rounded-full border border-amber-500/30"
+                      >
+                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+                        {{ txn.pendingReversalStage === 'CASHIER_APPROVAL' ? 'PENDING CASHIER' : 'PENDING APPROVAL' }}
+                      </span>
+                      <span 
+                        v-else-if="(txn.status || 'PAID').toUpperCase() === 'PAID' || (txn.status || '').toUpperCase() === 'SUCCESS' || (txn.status || '').toUpperCase() === 'COMPLETED'"
                         class="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold rounded-full border border-emerald-500/20"
                       >
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -864,6 +878,204 @@
           </div>
         </template>
 
+        <!-- EXPENSE OPERATIONS REPORT CATEGORY CONTENT -->
+        <template v-else-if="reportCategory === 'expenses'">
+          <!-- Quick Metrics (4 columns) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div class="bg-surface-container-lowest p-3.5 sm:p-4 rounded-xl border border-outline-variant shadow-sm select-none relative overflow-hidden">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-rose-700 dark:text-rose-400 truncate">{{ $t('reports.totalExpenses') }}</span>
+                <TrendingDown class="w-4 h-4 text-rose-600/70 shrink-0" />
+              </div>
+              <p class="text-sm sm:text-base xl:text-base 2xl:text-lg font-black font-mono text-rose-600 tracking-tight break-words leading-snug mt-1.5">{{ formatCurrency(totalExpensesAmount, expenseCurrency) }}</p>
+              <div class="text-[10px] text-on-surface-variant/80 font-semibold mt-2">
+                {{ expenseBranchName ? `${expenseBranchName} • ` : '' }}{{ $t('reports.totalExpensesDesc') }}
+              </div>
+            </div>
+
+            <div class="bg-surface-container-lowest p-3.5 sm:p-4 rounded-xl border border-outline-variant shadow-sm select-none relative overflow-hidden">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400 truncate">{{ $t('reports.pettyCashPayouts') }}</span>
+                <Coins class="w-4 h-4 text-amber-600/70 shrink-0" />
+              </div>
+              <p class="text-sm sm:text-base xl:text-base 2xl:text-lg font-black font-mono text-amber-600 tracking-tight break-words leading-snug mt-1.5">{{ formatCurrency(cashPayoutExpensesTotal, expenseCurrency) }}</p>
+              <div class="text-[10px] text-amber-700/80 font-semibold mt-2">{{ $t('reports.pettyCashPayoutsDesc') }}</div>
+            </div>
+
+            <div class="bg-surface-container-lowest p-3.5 sm:p-4 rounded-xl border border-outline-variant shadow-sm select-none relative overflow-hidden">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-tertiary truncate">{{ $t('reports.operationalLosses') }}</span>
+                <AlertTriangle class="w-4 h-4 text-tertiary/70 shrink-0" />
+              </div>
+              <p class="text-sm sm:text-base xl:text-base 2xl:text-lg font-black font-mono text-tertiary tracking-tight break-words leading-snug mt-1.5">{{ formatCurrency(operationalLossesTotal, expenseCurrency) }}</p>
+              <div class="text-[10px] text-tertiary/80 font-semibold mt-2">{{ $t('reports.operationalLossesDesc') }}</div>
+            </div>
+
+            <div class="bg-surface-container-lowest p-3.5 sm:p-4 rounded-xl border border-outline-variant shadow-sm select-none relative overflow-hidden">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-on-surface-variant truncate">{{ $t('reports.directManualExpenses') }}</span>
+                <Receipt class="w-4 h-4 text-primary/70 shrink-0" />
+              </div>
+              <p class="text-sm sm:text-base xl:text-base 2xl:text-lg font-black font-mono text-on-surface tracking-tight break-words leading-snug mt-1.5">{{ formatCurrency(directJournalExpensesTotal, expenseCurrency) }}</p>
+              <div class="text-[10px] text-on-surface-variant/80 font-semibold mt-2">{{ $t('reports.directManualExpensesDesc') }}</div>
+            </div>
+          </div>
+
+          <!-- Expense Account Breakdown Pills -->
+          <div v-if="expenseAccountBreakdown.length > 0" class="bg-surface-container-lowest rounded-xl border border-outline-variant shadow-sm p-4 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-on-surface-variant">{{ $t('reports.expenseAccountBreakdown') }}</span>
+              <button
+                v-if="expenseAccountFilter !== 'ALL'"
+                @click="expenseAccountFilter = 'ALL'"
+                class="text-[11px] font-bold text-primary hover:underline cursor-pointer bg-transparent border-0 p-0"
+              >
+                {{ $t('reports.allExpenseSources') }}
+              </button>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-for="acc in expenseAccountBreakdown"
+                :key="acc.accountId"
+                @click="expenseAccountFilter = expenseAccountFilter === acc.accountId ? 'ALL' : acc.accountId"
+                class="px-3 py-1.5 rounded-lg border text-xs transition-all cursor-pointer flex items-center gap-2"
+                :class="expenseAccountFilter === acc.accountId
+                  ? 'bg-primary text-on-primary border-primary shadow-xs font-bold'
+                  : 'bg-surface-container-low text-on-surface border-outline-variant hover:bg-surface-container-high font-semibold'"
+              >
+                <span class="font-mono text-[10px] opacity-80">{{ acc.accountCode }}</span>
+                <span>{{ acc.accountName }}</span>
+                <span class="font-mono font-black" :class="expenseAccountFilter === acc.accountId ? 'text-on-primary' : 'text-rose-600'">
+                  {{ formatCurrency(acc.amount, expenseCurrency) }}
+                </span>
+                <span class="text-[10px] opacity-70">({{ acc.count }})</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Expense Ledger Table -->
+          <div class="bg-surface-container-lowest rounded-xl border border-outline-variant shadow-sm flex flex-col overflow-hidden">
+            <div class="p-4 bg-surface-container-low border-b border-outline-variant select-none flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+              <span class="text-xs font-mono font-bold uppercase tracking-wide text-on-surface-variant">
+                {{ $t('reports.expenseLedgerTitle') }} • {{ fromDate || 'Start' }} → {{ toDate || 'Today' }} ({{ filteredExpenses.length }})
+              </span>
+
+              <!-- Search Input -->
+              <div class="relative w-full sm:w-72">
+                <Search class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant/60" />
+                <input 
+                  type="text"
+                  v-model="expenseSearchQuery"
+                  :placeholder="$t('reports.expenseSearchPlaceholder')"
+                  class="w-full bg-surface-container-lowest border border-outline-variant text-xs rounded-lg pl-8 pr-3 py-1.5 outline-none font-medium focus:border-primary"
+                />
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs select-none">
+                <thead class="bg-[#f0f3f0] text-[10px] font-mono uppercase font-bold text-on-surface-variant border-b border-outline-variant select-none">
+                  <tr>
+                    <th class="p-4 pl-6">{{ $t('reports.expenseEntryRef') }}</th>
+                    <th class="p-4">{{ $t('reports.timestamp') }}</th>
+                    <th class="p-4">{{ $t('reports.expenseAccount') }}</th>
+                    <th class="p-4">{{ $t('reports.expenseDescription') }}</th>
+                    <th class="p-4">{{ $t('reports.recordedBy') }}</th>
+                    <th class="p-4 text-right pr-6">{{ $t('reports.expenseAmount') }}</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-surface-variant">
+                  <tr 
+                    v-for="item in paginatedExpenses" 
+                    :key="item.id" 
+                    class="hover:bg-surface-container-high/60 transition-all font-sans text-sm"
+                  >
+                    <td class="p-4 pl-6">
+                      <span class="font-mono font-bold text-xs text-on-surface block select-all">{{ item.entryNumber }}</span>
+                      <span 
+                        class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-full border mt-1"
+                        :class="getExpenseSourceBadgeClass(item.referenceType)"
+                      >
+                        {{ formatExpenseSourceLabel(item.referenceType) }}
+                      </span>
+                    </td>
+                    <td class="p-4 font-mono text-xs text-on-surface-variant whitespace-nowrap">
+                      <div class="font-semibold text-on-surface">{{ item.entryDate }}</div>
+                      <div class="text-[10px] opacity-75">{{ formatDateTime(item.createdAt) }}</div>
+                    </td>
+                    <td class="p-4">
+                      <span class="font-mono text-[10px] font-bold text-primary bg-primary-container/25 px-1.5 py-0.5 rounded border border-primary/20 mr-1.5">{{ item.accountCode }}</span>
+                      <span class="font-semibold text-on-surface">{{ item.accountName }}</span>
+                    </td>
+                    <td class="p-4 text-on-surface font-medium max-w-xs">{{ item.description || '-' }}</td>
+                    <td class="p-4 text-xs text-on-surface-variant font-medium">{{ item.recordedByName || '-' }}</td>
+                    <td 
+                      class="p-4 text-right pr-6 font-mono font-black whitespace-nowrap"
+                      :class="item.amount >= 0 ? 'text-rose-600' : 'text-emerald-600'"
+                    >
+                      {{ formatCurrency(item.amount, expenseCurrency) }}
+                    </td>
+                  </tr>
+                  <tr v-if="filteredExpenses.length === 0">
+                    <td colspan="6" class="p-8 text-center text-on-surface-variant font-medium">
+                      {{ $t('reports.noExpensesFound') }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Expenses Pagination Controls -->
+            <div v-if="filteredExpenses.length > expenseItemsPerPage" class="p-4 bg-surface-container-low border-t border-outline-variant flex flex-col sm:flex-row items-center justify-between gap-3 text-xs select-none">
+              <div class="text-on-surface-variant font-medium">
+                Showing <span class="font-bold text-on-surface">{{ (expenseCurrentPage - 1) * expenseItemsPerPage + 1 }}</span> to <span class="font-bold text-on-surface">{{ Math.min(expenseCurrentPage * expenseItemsPerPage, filteredExpenses.length) }}</span> of <span class="font-bold text-on-surface">{{ filteredExpenses.length }}</span> entries
+              </div>
+
+              <div class="flex items-center gap-2">
+                <div class="flex items-center gap-1">
+                  <button 
+                    :disabled="expenseCurrentPage === 1"
+                    @click="expenseCurrentPage = 1"
+                    class="w-7 h-7 rounded border border-outline-variant flex items-center justify-center hover:bg-surface-container-high transition-colors disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer bg-white"
+                    title="First Page"
+                  >
+                    <ChevronsLeft class="w-3.5 h-3.5 text-on-surface-variant" />
+                  </button>
+                  <button 
+                    :disabled="expenseCurrentPage === 1"
+                    @click="expenseCurrentPage = Math.max(1, expenseCurrentPage - 1)"
+                    class="w-7 h-7 rounded border border-outline-variant flex items-center justify-center hover:bg-surface-container-high transition-colors disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer bg-white"
+                    title="Previous Page"
+                  >
+                    <ChevronLeft class="w-3.5 h-3.5 text-on-surface-variant" />
+                  </button>
+                </div>
+
+                <span class="px-2 font-mono font-bold text-on-surface">Page {{ expenseCurrentPage }} of {{ expenseTotalPages }}</span>
+
+                <div class="flex items-center gap-1">
+                  <button 
+                    :disabled="expenseCurrentPage === expenseTotalPages"
+                    @click="expenseCurrentPage = Math.min(expenseTotalPages, expenseCurrentPage + 1)"
+                    class="w-7 h-7 rounded border border-outline-variant flex items-center justify-center hover:bg-surface-container-high transition-colors disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer bg-white"
+                    title="Next Page"
+                  >
+                    <ChevronRight class="w-3.5 h-3.5 text-on-surface-variant" />
+                  </button>
+                  <button 
+                    :disabled="expenseCurrentPage === expenseTotalPages"
+                    @click="expenseCurrentPage = expenseTotalPages"
+                    class="w-7 h-7 rounded border border-outline-variant flex items-center justify-center hover:bg-surface-container-high transition-colors disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer bg-white"
+                    title="Last Page"
+                  >
+                    <ChevronsRight class="w-3.5 h-3.5 text-on-surface-variant" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+
       </div>
     </div>
   </div>
@@ -877,9 +1089,10 @@ import { formatCurrency } from '../models/mockData';
 import { showToast } from '../services/toastService';
 import { api } from '../services/api';
 import JengaLoader from '../components/common/JengaLoader.vue';
-import type { Transaction, StockMovement } from '../models/types';
+import type { Transaction, StockMovement, ExpenseOperationsReportResponse, ExpenseOperationItem } from '../models/types';
 import { 
   TrendingUp, 
+  TrendingDown,
   Activity, 
   Download, 
   Coins,
@@ -902,7 +1115,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
-  ChevronsRight
+  ChevronsRight,
+  Receipt
 } from 'lucide-vue-next';
 
 const vm = useAppViewModel();
@@ -917,7 +1131,7 @@ const getTodayString = () => {
 };
 
 // Active Filters state
-const reportCategory = ref<'sales' | 'inventory' | 'suppliers'>('sales');
+const reportCategory = ref<'sales' | 'inventory' | 'suppliers' | 'expenses'>('sales');
 const exportFormat = ref<'PDF' | 'EXCEL' | 'CSV'>('PDF');
 const fromDate = ref(getTodayString());
 const toDate = ref(getTodayString());
@@ -936,6 +1150,15 @@ const movementTypeFilter = ref<string>('ALL');
 const stockMovementsList = ref<StockMovement[]>([]);
 const isLoadingMovements = ref(false);
 
+// Expense Operations Report state
+const expenseReport = ref<ExpenseOperationsReportResponse | null>(null);
+const isLoadingExpenses = ref(false);
+const expenseSourceFilter = ref<'ALL' | 'CASH_MOVEMENT' | 'DIRECT' | 'LOSSES'>('ALL');
+const expenseAccountFilter = ref<string>('ALL');
+const expenseSearchQuery = ref('');
+const expenseCurrentPage = ref(1);
+const expenseItemsPerPage = 15;
+
 const isReportLoading = computed(() => {
   if (reportCategory.value === 'sales') {
     return vm.isFetchingSales.value;
@@ -946,6 +1169,9 @@ const isReportLoading = computed(() => {
   if (reportCategory.value === 'suppliers') {
     return vm.isFetchingSuppliers.value;
   }
+  if (reportCategory.value === 'expenses') {
+    return isLoadingExpenses.value;
+  }
   return false;
 });
 
@@ -953,6 +1179,7 @@ const loadingLabel = computed(() => {
   if (reportCategory.value === 'sales') return 'Fetching Sales & Profit Reports';
   if (reportCategory.value === 'inventory') return 'Fetching Inventory Status Reports';
   if (reportCategory.value === 'suppliers') return 'Fetching Supplier Overview Reports';
+  if (reportCategory.value === 'expenses') return 'Fetching Expense Operations Reports';
   return 'Loading Report Data';
 });
 
@@ -960,6 +1187,7 @@ const loadingSublabel = computed(() => {
   if (reportCategory.value === 'sales') return 'Querying /api/sales for transaction metrics & net profits...';
   if (reportCategory.value === 'inventory') return 'Querying /api/products for catalog stock levels...';
   if (reportCategory.value === 'suppliers') return 'Querying /api/suppliers for supplier ledger...';
+  if (reportCategory.value === 'expenses') return 'Querying /api/financial-reports/expenses for active branch expenses...';
   return 'Please wait while analytical data is compiled...';
 });
 
@@ -998,6 +1226,140 @@ const fetchStockMovements = async () => {
   }
 };
 
+const fetchExpenseOperations = async () => {
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId');
+  const params = new URLSearchParams();
+  if (fromDate.value) params.append('startDate', fromDate.value);
+  if (toDate.value) params.append('endDate', toDate.value);
+  if (branchId && branchId !== 'null' && branchId !== 'undefined') {
+    params.append('branchId', branchId);
+    params.append('storeBranchId', branchId);
+  }
+  isLoadingExpenses.value = true;
+  expenseAccountFilter.value = 'ALL';
+  try {
+    const res = await api.get<ExpenseOperationsReportResponse>(`/api/financial-reports/expenses?${params.toString()}`);
+    expenseReport.value = res || null;
+  } catch (err) {
+    console.error('Failed to fetch expense operations report:', err);
+    expenseReport.value = null;
+  } finally {
+    isLoadingExpenses.value = false;
+  }
+};
+
+const expenseCurrency = computed(() => {
+  const c = expenseReport.value?.currency;
+  if (c === 'TZS' || c === 'USD' || c === 'EUR') return c;
+  return currency.value;
+});
+
+const expenseBranchName = computed(() => {
+  return expenseReport.value?.branchName || vm.activeBranchName.value || localStorage.getItem('branchName') || '';
+});
+
+const expenseAccountBreakdown = computed(() => expenseReport.value?.accountBreakdown || []);
+
+const isExpenseSourceMatch = (refType?: string) => {
+  const rt = (refType || 'MANUAL').toUpperCase();
+  if (expenseSourceFilter.value === 'ALL') return true;
+  if (expenseSourceFilter.value === 'CASH_MOVEMENT') return rt === 'CASH_MOVEMENT';
+  if (expenseSourceFilter.value === 'LOSSES') {
+    return rt === 'STOCK_DAMAGE' || rt === 'SHIFT_DISCREPANCY' || rt === 'INTERNAL_CONSUMPTION';
+  }
+  // DIRECT
+  return rt !== 'CASH_MOVEMENT' && rt !== 'STOCK_DAMAGE' && rt !== 'SHIFT_DISCREPANCY' && rt !== 'INTERNAL_CONSUMPTION';
+};
+
+const filteredExpenses = computed<ExpenseOperationItem[]>(() => {
+  let list = expenseReport.value?.items || [];
+  if (expenseSourceFilter.value !== 'ALL') {
+    list = list.filter(item => isExpenseSourceMatch(item.referenceType));
+  }
+  if (expenseAccountFilter.value !== 'ALL') {
+    list = list.filter(item => item.accountId === expenseAccountFilter.value);
+  }
+  if (expenseSearchQuery.value.trim()) {
+    const q = expenseSearchQuery.value.toLowerCase().trim();
+    list = list.filter(item =>
+      (item.description && item.description.toLowerCase().includes(q)) ||
+      (item.accountName && item.accountName.toLowerCase().includes(q)) ||
+      (item.accountCode && item.accountCode.toLowerCase().includes(q)) ||
+      (item.entryNumber && item.entryNumber.toLowerCase().includes(q)) ||
+      (item.recordedByName && item.recordedByName.toLowerCase().includes(q))
+    );
+  }
+  return list;
+});
+
+const paginatedExpenses = computed(() => {
+  const start = (expenseCurrentPage.value - 1) * expenseItemsPerPage;
+  return filteredExpenses.value.slice(start, start + expenseItemsPerPage);
+});
+
+const expenseTotalPages = computed(() => {
+  return Math.ceil(filteredExpenses.value.length / expenseItemsPerPage) || 1;
+});
+
+const totalExpensesAmount = computed(() => {
+  if (expenseSourceFilter.value === 'ALL' && expenseAccountFilter.value === 'ALL' && !expenseSearchQuery.value.trim()) {
+    return Number(expenseReport.value?.totalExpenses) || 0;
+  }
+  return filteredExpenses.value.reduce((acc, item) => acc + (Number(item.amount) || 0), 0);
+});
+
+const cashPayoutExpensesTotal = computed(() => {
+  if (expenseSourceFilter.value === 'ALL' && expenseAccountFilter.value === 'ALL' && !expenseSearchQuery.value.trim()) {
+    return Number(expenseReport.value?.cashPayoutTotal) || 0;
+  }
+  return filteredExpenses.value
+    .filter(item => (item.referenceType || '').toUpperCase() === 'CASH_MOVEMENT')
+    .reduce((acc, item) => acc + (Number(item.amount) || 0), 0);
+});
+
+const operationalLossesTotal = computed(() => {
+  if (expenseSourceFilter.value === 'ALL' && expenseAccountFilter.value === 'ALL' && !expenseSearchQuery.value.trim()) {
+    return Number(expenseReport.value?.operationalLossesTotal) || 0;
+  }
+  return filteredExpenses.value
+    .filter(item => {
+      const rt = (item.referenceType || '').toUpperCase();
+      return rt === 'STOCK_DAMAGE' || rt === 'SHIFT_DISCREPANCY' || rt === 'INTERNAL_CONSUMPTION';
+    })
+    .reduce((acc, item) => acc + (Number(item.amount) || 0), 0);
+});
+
+const directJournalExpensesTotal = computed(() => {
+  if (expenseSourceFilter.value === 'ALL' && expenseAccountFilter.value === 'ALL' && !expenseSearchQuery.value.trim()) {
+    return Number(expenseReport.value?.directExpensesTotal) || 0;
+  }
+  return filteredExpenses.value
+    .filter(item => {
+      const rt = (item.referenceType || '').toUpperCase();
+      return rt !== 'CASH_MOVEMENT' && rt !== 'STOCK_DAMAGE' && rt !== 'SHIFT_DISCREPANCY' && rt !== 'INTERNAL_CONSUMPTION';
+    })
+    .reduce((acc, item) => acc + (Number(item.amount) || 0), 0);
+});
+
+const formatExpenseSourceLabel = (refType?: string) => {
+  const rt = (refType || 'MANUAL').toUpperCase();
+  if (rt === 'CASH_MOVEMENT') return 'PETTY CASH PAYOUT';
+  if (rt === 'STOCK_DAMAGE') return 'STOCK WASTAGE';
+  if (rt === 'SHIFT_DISCREPANCY') return 'CASH SHORTAGE';
+  if (rt === 'INTERNAL_CONSUMPTION') return 'INTERNAL USE';
+  if (rt === 'EXPENSE') return 'DIRECT EXPENSE';
+  return rt.replace(/_/g, ' ');
+};
+
+const getExpenseSourceBadgeClass = (refType?: string) => {
+  const rt = (refType || 'MANUAL').toUpperCase();
+  if (rt === 'CASH_MOVEMENT') return 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20';
+  if (rt === 'STOCK_DAMAGE' || rt === 'SHIFT_DISCREPANCY' || rt === 'INTERNAL_CONSUMPTION') {
+    return 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20';
+  }
+  return 'bg-primary-container/30 text-primary border-primary/20';
+};
+
 const formatDateTime = (dateStr?: string) => {
   if (!dateStr) return '-';
   try {
@@ -1034,6 +1396,7 @@ const getMovementTypeBadgeClass = (type: string) => {
 const applyFilters = () => {
   inventoryCurrentPage.value = 1;
   restockCurrentPage.value = 1;
+  expenseCurrentPage.value = 1;
   if (reportCategory.value === 'sales') {
     vm.fetchSalesHistory(fromDate.value, toDate.value);
   } else if (reportCategory.value === 'inventory') {
@@ -1044,6 +1407,8 @@ const applyFilters = () => {
     }
   } else if (reportCategory.value === 'suppliers') {
     vm.fetchSuppliers();
+  } else if (reportCategory.value === 'expenses') {
+    fetchExpenseOperations();
   }
 };
 
@@ -1059,6 +1424,14 @@ watch(inventoryReportType, () => {
   if (reportCategory.value === 'inventory') {
     applyFilters();
   }
+});
+
+watch(() => vm.activeBranchId.value, () => {
+  applyFilters();
+});
+
+watch([expenseSourceFilter, expenseAccountFilter, expenseSearchQuery], () => {
+  expenseCurrentPage.value = 1;
 });
 
 // Helper to check if sale status represents PAID status only
@@ -1543,6 +1916,35 @@ const handleExportReport = () => {
       { label: 'Total Suppliers', value: String(totalSuppliers.value) },
       { label: 'Active Accounts', value: String(activeSuppliers.value) },
       { label: 'Outstanding Liabilities', value: formatCurrency(totalOutstandingBalance.value, currency.value) }
+    ];
+  } else if (reportCategory.value === 'expenses') {
+    const actor = vm.user.value || localStorage.getItem('cashierName') || 'Admin';
+    const branchLabel = expenseBranchName.value ? `Branch: ${expenseBranchName.value} | ` : '';
+    const dateRangeStr = (fromDate.value || toDate.value)
+      ? `Date Range: ${fromDate.value || 'Start'} to ${toDate.value || 'Today'}`
+      : 'All Time';
+
+    title = 'Expense Operations Report';
+    metadata = `${branchLabel}${dateRangeStr} | Generated by ${actor}`;
+    filename = `JENGA-EXPENSE-OPERATIONS-REPORT-${dateStr}`;
+
+    headers = ['Entry No.', 'Source', 'Date', 'Account Code', 'Expense Account', 'Description / Reason', 'Recorded By', 'Amount'];
+    rows = filteredExpenses.value.map(item => [
+      item.entryNumber,
+      formatExpenseSourceLabel(item.referenceType),
+      item.entryDate,
+      item.accountCode,
+      item.accountName,
+      item.description || '-',
+      item.recordedByName || '-',
+      formatCurrency(item.amount, expenseCurrency.value)
+    ]);
+
+    kpis = [
+      { label: 'Total Expenses', value: formatCurrency(totalExpensesAmount.value, expenseCurrency.value) },
+      { label: 'Petty Cash Payouts', value: formatCurrency(cashPayoutExpensesTotal.value, expenseCurrency.value) },
+      { label: 'Losses & Adjustments', value: formatCurrency(operationalLossesTotal.value, expenseCurrency.value) },
+      { label: 'Direct / Ledger Expenses', value: formatCurrency(directJournalExpensesTotal.value, expenseCurrency.value) }
     ];
   }
 

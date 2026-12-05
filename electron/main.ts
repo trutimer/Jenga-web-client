@@ -256,6 +256,16 @@ app.whenReady().then(() => {
     return { success: true }
   })
 
+  // ------------ Device Lockout State IPC Handlers ------------ //
+
+  ipcMain.handle('device:set-lock-state', (_, { locked, info }) => {
+    return db.setDeviceLockState(Boolean(locked), info)
+  })
+
+  ipcMain.handle('device:get-lock-state', () => {
+    return db.getDeviceLockState()
+  })
+
   // ------------ Desktop Auto-Updater IPC Handlers ------------ //
 
   ipcMain.handle('updater:get-status', () => {

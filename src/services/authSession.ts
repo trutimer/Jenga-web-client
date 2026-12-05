@@ -1,12 +1,14 @@
 import { showToast } from './toastService';
-import { clearAuthStorage } from './deviceService';
+import { clearAuthStorage, setDeviceLockState } from './deviceService';
 import { websocketService } from './websocketService';
 import { isElectron } from './offlineSalesService';
+import type { DeviceLockInfo } from '@/models/types';
 import { t } from '@/i18n';
 import router from '@/router';
 
 let onSessionExpireCallback: (() => void) | null = null;
 let isHandlingExpiry = false;
+let isHandlingLockout = false;
 
 /**
  * Register a callback to reset in-memory app state (e.g. user.value = null)
@@ -141,6 +143,70 @@ export function handleSessionExpired(customMessage?: string, silent = false): vo
     // Release debounce lock after 1.5 seconds
     setTimeout(() => {
       isHandlingExpiry = false;
+    }, 1500);
+  }
+}
+
+/**
+ * Centralized handler when the current device is remotely deactivated/locked
+ * via WebSocket or backend enforcement.
+ * Preserves any active shift (keeps shift open on server & local DB),
+ * immediately logs out the cashier, persists the device lock state,
+ * and redirects to the locked login screen.
+ */
+export async function handleDeviceLockout(info?: DeviceLockInfo): Promise<void> {
+  if (isHandlingLockout) return;
+  isHandlingLockout = true;
+
+  try {
+    console.warn('[AuthSession] Device deactivated/locked. Locking out cashier while keeping shift open...');
+
+    // 1. Persist device lock state locally & in Electron SQLite BEFORE clearing storage
+    await setDeviceLockState(true, info);
+
+    // 2. Disconnect real-time websockets
+    try {
+      websocketService.disconnect();
+    } catch (e) {
+      console.warn('Failed to disconnect websocket on device lockout:', e);
+    }
+
+    // 3. Clear token in Electron background sync worker (do NOT clear active shift!)
+    if (isElectron()) {
+      try {
+        (window as any).ipcRenderer?.invoke('sync:set-config', { token: '' });
+      } catch (err) {
+        console.warn('Failed to clear sync token on device lockout:', err);
+      }
+    }
+
+    // 4. Clear auth tokens & session storage (preserves deviceLocked, deviceLockInfo, deviceId)
+    clearAuthStorage();
+
+    // 5. Reset reactive app state
+    if (onSessionExpireCallback) {
+      try {
+        onSessionExpireCallback();
+      } catch (err) {
+        console.error('Error in onSessionExpireCallback during device lockout:', err);
+      }
+    }
+
+    // 6. Notify cashier clearly
+    const message =
+      info?.message ||
+      t('devices.lockedOutToast') ||
+      'This device has been deactivated by an administrator. Your shift remains open, and cashier access is locked.';
+    showToast(message, 'error', 7000);
+
+    // 7. Redirect to login screen where locked banner blocks cashier login
+    const currentPath = router?.currentRoute?.value?.path || '';
+    if (router && currentPath !== '/login') {
+      router.push('/login').catch(() => {});
+    }
+  } finally {
+    setTimeout(() => {
+      isHandlingLockout = false;
     }, 1500);
   }
 }

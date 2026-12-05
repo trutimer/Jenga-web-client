@@ -168,6 +168,17 @@
         />
       </div>
 
+      <div v-if="(currentShift?.pendingReversalCount || 0) > 0 || (currentShift?.heldCashPoCount || 0) > 0" class="p-3.5 bg-amber-50 border border-amber-300 rounded-xl text-amber-900 space-y-1">
+        <div class="text-xs font-black uppercase tracking-wider">Shift Close Blocked — Pending Approvals</div>
+        <div v-if="(currentShift?.pendingReversalCount || 0) > 0" class="text-xs">
+          • {{ currentShift?.pendingReversalCount }} sale reversal request(s) awaiting supervisor approval.
+        </div>
+        <div v-if="(currentShift?.heldCashPoCount || 0) > 0" class="text-xs">
+          • {{ currentShift?.heldCashPoCount }} cash Purchase Order(s) holding {{ Number(currentShift?.heldCashPoAmount || 0).toLocaleString() }} {{ settings.currency }} awaiting approval.
+        </div>
+        <div class="text-[11px] opacity-80">A supervisor must approve or reject pending requests before this shift can be closed.</div>
+      </div>
+
       <div class="space-y-2">
         <label class="text-[11px] font-mono font-bold text-on-surface-variant uppercase tracking-wider">{{ $t('checkout.notesOptional') }}</label>
         <textarea 
@@ -196,7 +207,7 @@
         </button>
         <button 
           @click="handleCloseShift" 
-          :disabled="isClosingShift || actualCashInput === '' || actualCashInput === null || isNaN(Number(actualCashInput)) || Number(actualCashInput) < 0"
+          :disabled="isClosingShift || actualCashInput === '' || actualCashInput === null || isNaN(Number(actualCashInput)) || Number(actualCashInput) < 0 || (currentShift?.pendingReversalCount || 0) > 0 || (currentShift?.heldCashPoCount || 0) > 0"
           class="flex-1 py-3 bg-error text-on-error hover:bg-opacity-95 rounded-xl transition-all font-bold text-xs cursor-pointer text-white border-0 shadow-md shadow-error/20 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {{ isClosingShift ? $t('checkout.closingShiftBtn') : $t('checkout.closeAndLogout') }}
@@ -210,6 +221,12 @@
     :isOpen="show2FaPrompt"
     @close="show2FaPrompt = false"
     @updated="handle2FaUpdated"
+  />
+
+  <!-- Cashier Pending Drawer & Sale Reversal Approvals Modal -->
+  <CashierApprovalsModal
+    :isOpen="showCashierApprovalsModal"
+    :onClose="() => showCashierApprovalsModal = false"
   />
 
   <!-- Interactive Guided Tour for Admins & Managers -->
@@ -284,12 +301,15 @@ import WebUpdatePrompt from './components/common/WebUpdatePrompt.vue';
 import { toastMessage, toastType, toastDuration, toastNonce, clearToast, showToast } from './services/toastService';
 import { useAppViewModel } from './viewmodels/useAppViewModel';
 import { websocketService } from './services/websocketService';
-import { isJwtExpired, handleSessionExpired } from './services/authSession';
+import { isJwtExpired, handleSessionExpired, handleDeviceLockout } from './services/authSession';
+import { isDeviceLockedSync, getDeviceLockInfoSync, getDeviceLockState } from './services/deviceService';
+import { startDeviceLockoutListener, stopDeviceLockoutListener } from './services/deviceLockoutListener';
 import { useRoute } from 'vue-router';
 import Sidebar from './components/layout/Sidebar.vue';
 import TopNav from './components/layout/TopNav.vue';
 import Modal from './components/common/Modal.vue';
 import TwoFactorPromptModal from './components/common/TwoFactorPromptModal.vue';
+import CashierApprovalsModal from './components/cashier/CashierApprovalsModal.vue';
 import { t } from './i18n';
 import { 
   Store, 
@@ -319,10 +339,12 @@ const {
   lowStockCount,
   searchQuery,
   currentShift,
+  showCashierApprovalsModal,
   handleLogout: performLogout,
   lockScreen,
   closeShift,
-  fetchCurrentShift
+  fetchCurrentShift,
+  fetchPendingCashierApprovals
 } = useAppViewModel();
 
 const route = useRoute();
@@ -354,6 +376,7 @@ watch(
   (newPath) => {
     mobileMenuOpen.value = false;
     if (newPath === '/login') {
+      stopDeviceLockoutListener();
       websocketService.disconnect();
       user.value = null;
     }
@@ -374,18 +397,36 @@ watch(
 watch(user, (val) => {
   if (val) {
     check2FaPrompt();
+    startDeviceLockoutListener();
+  } else {
+    stopDeviceLockoutListener();
   }
 });
 
-const checkSessionStatus = () => {
+const checkSessionStatus = async () => {
   const token = localStorage.getItem('accessToken');
   if (token && isJwtExpired(token)) {
     handleSessionExpired();
+    return;
+  }
+  const currentRole = (userRole.value || localStorage.getItem('cashierRole') || '').toUpperCase();
+  if (token && currentRole === 'CASHIER') {
+    if (isDeviceLockedSync()) {
+      await handleDeviceLockout(getDeviceLockInfoSync() || undefined);
+      return;
+    }
+    const lockState = await getDeviceLockState();
+    if (lockState.locked) {
+      await handleDeviceLockout(lockState.info || undefined);
+    }
   }
 };
 
 onMounted(() => {
   checkSessionStatus();
+  if (user.value) {
+    startDeviceLockoutListener();
+  }
 
   window.addEventListener('focus', checkSessionStatus);
   const handleVisibilityChange = () => {
@@ -395,16 +436,27 @@ onMounted(() => {
   };
   document.addEventListener('visibilitychange', handleVisibilityChange);
 
+  const handleCashierApprovalsUpdated = () => {
+    if (userRole.value === 'CASHIER') {
+      fetchPendingCashierApprovals({ suppressToast: true });
+      fetchCurrentShift();
+    }
+  };
+  window.addEventListener('cashier-approvals-updated', handleCashierApprovalsUpdated);
+
   const heartbeatTimer = setInterval(checkSessionStatus, 30000);
 
   onUnmounted(() => {
     window.removeEventListener('focus', checkSessionStatus);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
+    window.removeEventListener('cashier-approvals-updated', handleCashierApprovalsUpdated);
     clearInterval(heartbeatTimer);
+    stopDeviceLockoutListener();
   });
 
   if (userRole.value === 'CASHIER') {
     fetchCurrentShift();
+    fetchPendingCashierApprovals({ suppressToast: true });
   }
   check2FaPrompt();
 });

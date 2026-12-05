@@ -293,11 +293,18 @@
                   </div>
                 </td>
                 <td class="px-5 py-4 text-center">
-                  <span 
-                    class="px-2.5 py-1 rounded-full text-[11px] font-black uppercase tracking-wider"
-                    :class="sale.status === 'PAID' ? 'bg-emerald-100 text-emerald-800' : 'bg-error-container text-on-error-container'"
+                  <span
+                    v-if="sale.hasPendingReversal || sale.status === 'PENDING_APPROVAL'"
+                    class="px-2.5 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-amber-100 text-amber-800"
                   >
-                    {{ sale.status }}
+                    {{ sale.pendingReversalStage === 'CASHIER_APPROVAL' ? 'PENDING CASHIER' : 'PENDING APPROVAL' }}
+                  </span>
+                  <span 
+                    v-else
+                    class="px-2.5 py-1 rounded-full text-[11px] font-black uppercase tracking-wider"
+                    :class="sale.status === 'PAID' ? 'bg-emerald-100 text-emerald-800' : (sale.status === 'UNPAID' ? 'bg-amber-100 text-amber-800' : 'bg-error-container text-on-error-container')"
+                  >
+                    {{ sale.status === 'VOID' ? 'REVERSED' : sale.status }}
                   </span>
                 </td>
                 <td class="px-5 py-4 text-right font-mono font-black text-primary text-xs" :class="sale.status === 'VOID' ? 'line-through opacity-50' : ''">
@@ -404,6 +411,74 @@
           <span class="font-black text-on-surface uppercase tracking-wider text-sm">{{ $t('receipt.grandTotal') }}</span>
           <span class="font-black font-mono text-xl text-primary">{{ formatCurrency(selectedSale.totalAmount) }}</span>
         </div>
+
+        <!-- Supervisor Reversal Actions / Pending Status -->
+        <div v-if="selectedSale.hasPendingReversal || selectedSale.status === 'PENDING_APPROVAL'" class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-center gap-2 font-bold">
+          <AlertCircle class="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            {{ selectedSale.pendingReversalStage === 'CASHIER_APPROVAL'
+              ? ($t('shiftDetails.pendingCashierConfirmation') || 'Sale reversal approved by supervisor — awaiting Cashier cash drawer confirmation.')
+              : ($t('shiftDetails.pendingAdminApproval') || 'Sale reversal request is awaiting Store Admin approval.') }}
+          </span>
+        </div>
+
+        <div v-else-if="selectedSale.status === 'VOID' || selectedSale.status === 'REFUNDED'" class="flex justify-center pt-3 border-t border-outline-variant">
+          <span class="text-error font-black uppercase tracking-widest text-xs flex items-center gap-2">
+            <AlertCircle class="w-4 h-4" />
+            {{ $t('shiftSales.transactionVoided') }}
+          </span>
+        </div>
+
+        <div v-else-if="canSupervisorReverse" class="pt-3 border-t border-outline-variant space-y-3">
+          <div v-if="!showReversalPrompt" class="flex justify-end">
+            <button
+              type="button"
+              @click="openReversalPrompt"
+              class="px-4 py-2.5 bg-error/10 text-error hover:bg-error hover:text-white border border-error/25 rounded-xl font-bold text-xs transition-all flex items-center gap-2 cursor-pointer shadow-xs"
+            >
+              <RotateCcw class="w-4 h-4" />
+              <span>{{ $t('shiftSales.reverseTransaction') || 'Reverse / Void' }}</span>
+            </button>
+          </div>
+
+          <div v-else class="p-4 rounded-xl bg-error/5 border border-error/25 space-y-3 animate-fade-in">
+            <div class="text-xs text-on-surface space-y-1">
+              <div class="font-black text-error uppercase tracking-wider">
+                {{ $t('shiftSales.reverseModalTitle') || 'Confirm Transaction Reversal' }}
+              </div>
+              <p class="text-[11px] text-on-surface-variant leading-relaxed">
+                {{ selectedSale.paymentMethod === 'CASH'
+                  ? ($t('shiftDetails.cashReversalNotice') || 'Cash sale reversals initiated by a Manager/Admin require Cashier confirmation before inventory and shift cash/discrepancy are adjusted. Books must still be open for this month.')
+                  : ($t('shiftDetails.nonCashReversalNotice') || 'This will void the sale, return items to stock, and reverse ledger entries (as long as the fiscal month is open).') }}
+              </p>
+            </div>
+            <textarea
+              v-model="reversalReason"
+              rows="2"
+              :placeholder="$t('shiftDetails.reversalReasonPlaceholder') || 'Enter reason for reversing this sale (e.g. mistake entry before shift close)...'"
+              class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-outline-variant focus:border-error outline-none text-on-surface resize-none"
+            ></textarea>
+            <div class="flex justify-end gap-2">
+              <button
+                type="button"
+                @click="showReversalPrompt = false"
+                :disabled="isReversingSale"
+                class="px-3.5 py-2 rounded-lg text-xs font-bold text-on-surface-variant hover:bg-surface-container border border-outline-variant bg-transparent cursor-pointer"
+              >
+                {{ $t('common.cancel') }}
+              </button>
+              <button
+                type="button"
+                @click="submitSupervisorReversal"
+                :disabled="isReversingSale || !reversalReason.trim()"
+                class="px-4 py-2 rounded-lg text-xs font-bold bg-error text-white hover:bg-opacity-90 border-0 cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RotateCcw class="w-3.5 h-3.5" />
+                <span>{{ isReversingSale ? $t('common.processing') : ($t('shiftSales.confirmReverseBtn') || 'Confirm & Reverse') }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </Modal>
   </div>
@@ -414,9 +489,11 @@ import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { 
   ArrowLeft, Clock, Banknote, CreditCard, Smartphone, 
-  TrendingUp, PieChart, Receipt, Search, Eye, ArrowDownRight 
+  TrendingUp, PieChart, Receipt, Search, Eye, ArrowDownRight,
+  RotateCcw, AlertCircle
 } from 'lucide-vue-next';
 import { useUserViewModel } from '../viewmodels/useUserViewModel';
+import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import type { ShiftDetail } from '../models/types';
 import { formatCurrency } from '../models/mockData';
 import { t } from '../i18n';
@@ -425,11 +502,45 @@ import Modal from '../components/common/Modal.vue';
 const route = useRoute();
 const router = useRouter();
 const { fetchShiftDetails, isLoading } = useUserViewModel();
+const appVm = useAppViewModel();
 
 const shiftId = computed(() => route.params.id as string);
 const detail = ref<ShiftDetail | null>(null);
 const selectedSale = ref<any | null>(null);
 const saleSearchQuery = ref('');
+const showReversalPrompt = ref(false);
+const reversalReason = ref('');
+const isReversingSale = ref(false);
+
+const canSupervisorReverse = computed(() => {
+  const role = (appVm.userRole.value || localStorage.getItem('cashierRole') || '').toUpperCase();
+  return role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'MANAGER';
+});
+
+const openReversalPrompt = () => {
+  reversalReason.value = '';
+  showReversalPrompt.value = true;
+};
+
+const submitSupervisorReversal = async () => {
+  if (!selectedSale.value || isReversingSale.value) return;
+  isReversingSale.value = true;
+  try {
+    const res = await appVm.reverseSaleAsSupervisor(selectedSale.value.id, reversalReason.value.trim());
+    if (res.success) {
+      showReversalPrompt.value = false;
+      selectedSale.value = null;
+      if (shiftId.value) {
+        const refreshed = await fetchShiftDetails(shiftId.value);
+        if (refreshed) {
+          detail.value = refreshed;
+        }
+      }
+    }
+  } finally {
+    isReversingSale.value = false;
+  }
+};
 
 onMounted(async () => {
   if (shiftId.value) {

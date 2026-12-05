@@ -20,6 +20,8 @@ const ALLOWED_INVOKE_CHANNELS = new Set([
   'sync:trigger-now',
   'sync:clean-stuck-items',
   'sync:set-config',
+  'device:set-lock-state',
+  'device:get-lock-state',
   'updater:check-for-updates',
   'updater:get-status',
   'updater:restart-and-install',

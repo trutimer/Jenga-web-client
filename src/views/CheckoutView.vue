@@ -451,6 +451,27 @@
     maxWidth="max-w-sm"
   >
     <div class="flex flex-col space-y-4">
+      <div
+        v-if="vm.pendingCashierApprovals.value.length > 0"
+        class="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 space-y-2"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-black uppercase tracking-wider">
+            {{ $t('cashierApprovals.pendingBannerTitle') || 'Pending Confirmation Required' }} ({{ vm.pendingCashierApprovals.value.length }})
+          </span>
+        </div>
+        <p class="text-[11px] leading-relaxed">
+          {{ $t('cashierApprovals.pendingBannerDesc') || 'You have pending sale reversal or cash confirmation requests from management (including closed-shift reversals). You can review and approve them now.' }}
+        </p>
+        <button
+          type="button"
+          @click="vm.showCashierApprovalsModal.value = true"
+          class="w-full py-2 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition-colors cursor-pointer border-0 shadow-xs"
+        >
+          {{ $t('cashierApprovals.reviewBtn') || 'Review Pending Requests' }}
+        </button>
+      </div>
+
       <div class="space-y-2 text-center pb-2">
         <h4 class="text-md font-bold text-on-surface">{{ $t('checkout.startRegisterSession') }}</h4>
         <p class="text-xs text-on-surface-variant leading-relaxed">

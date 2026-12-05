@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { websocketService } from '../services/websocketService';
-import { clearAuthStorage } from '../services/deviceService';
-import { isJwtExpired, handleSessionExpired } from '../services/authSession';
+import { clearAuthStorage, isDeviceLockedSync, getDeviceLockInfoSync } from '../services/deviceService';
+import { isJwtExpired, handleSessionExpired, handleDeviceLockout } from '../services/authSession';
 
 const routes = [
   {
@@ -137,6 +137,12 @@ const routes = [
     meta: { requiresAuth: true }
   },
   {
+    path: '/devices',
+    name: 'devices',
+    component: () => import('../views/DevicesView.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
     path: '/shifts/:id',
     name: 'shift-details',
     component: () => import('../views/ShiftDetailsView.vue'),
@@ -230,6 +236,11 @@ router.beforeEach((to, from, next) => {
     return next({ name: 'login' });
   }
 
+  if (to.meta.requiresAuth && role === 'CASHIER' && isDeviceLockedSync()) {
+    handleDeviceLockout(getDeviceLockInfoSync() || undefined);
+    return next({ name: 'login' });
+  }
+
   const isAuthenticated = !tokenExpired && !!token && 
                           !!storeId && storeId !== 'null' && storeId !== 'undefined';
 
@@ -286,6 +297,11 @@ router.beforeEach((to, from, next) => {
           return next({ path: '/settings', query: { section: 'profile' } });
         }
       }
+      if (to.name === 'devices') {
+        if (!hasAnyUserPermission(userPermissions, 'devices:view', 'devices:manage', 'devices:deactivate', 'device:view', 'device:manage')) {
+          return next({ name: role === 'CASHIER' ? 'checkout' : 'dashboard' });
+        }
+      }
     }
 
     if (isAuthenticated && role === 'CASHIER') {
@@ -295,6 +311,11 @@ router.beforeEach((to, from, next) => {
         'cashier-shifts', 'profile', 'help', 'purchase-order-cart', 'purchase-order-details', 'purchases'
       ];
       if (cashierAlwaysAllowed.includes(routeName)) {
+        next();
+      } else if (
+        routeName === 'devices' &&
+        hasAnyUserPermission(userPermissions, 'devices:view', 'devices:manage', 'devices:deactivate', 'device:view', 'device:manage')
+      ) {
         next();
       } else {
         const routePermissions: Record<string, string> = {

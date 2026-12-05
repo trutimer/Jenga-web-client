@@ -1,5 +1,5 @@
 import { showToast } from './toastService';
-import { isJwtExpired, handleSessionExpired } from './authSession';
+import { isJwtExpired, handleSessionExpired, handleDeviceLockout } from './authSession';
 import {
   isElectron,
   getCachedBranchProducts,
@@ -81,8 +81,8 @@ export async function apiRequest<T = any>(
       headers.set('X-Branch-Id', branchId);
       headers.set('X-Store-Branch-Id', branchId);
       if (!finalEndpoint.includes('storeBranchId=') && !finalEndpoint.includes('branchId=')) {
-        // Exclude store list endpoints
-        if (!finalEndpoint.endsWith('/branches')) {
+        // Exclude store-wide list endpoints
+        if (!finalEndpoint.endsWith('/branches') && !finalEndpoint.startsWith('/api/devices')) {
           const separator = finalEndpoint.includes('?') ? '&' : '?';
           finalEndpoint += `${separator}storeBranchId=${encodeURIComponent(branchId)}&branchId=${encodeURIComponent(branchId)}`;
         }
@@ -167,6 +167,29 @@ export async function apiRequest<T = any>(
         handleSessionExpired();
         const apiErr: any = new Error('Session expired');
         apiErr.status = 401;
+        apiErr.data = parsed;
+        apiErr.response = parsed;
+        throw apiErr;
+      }
+
+      // Intercept 403/423 Device Deactivated / Locked enforcement
+      const errCode = String(parsed?.error || parsed?.code || '').toUpperCase();
+      const isDeviceLockedResp =
+        (response.status === 403 || response.status === 423) &&
+        (errCode === 'DEVICE_LOCKED' ||
+          errCode === 'DEVICE_DEACTIVATED' ||
+          parsed?.deviceLocked === true ||
+          parsed?.locked === true);
+      if (isDeviceLockedResp && !isAuthEndpoint) {
+        await handleDeviceLockout({
+          reason: parsed?.reason || parsed?.deactivationReason,
+          message: errorMessage,
+          deactivatedByName: parsed?.deactivatedByName,
+          lockedAt: parsed?.deactivatedAt || new Date().toISOString(),
+          keepShiftOpen: true
+        });
+        const apiErr: any = new Error(errorMessage || 'Device is locked');
+        apiErr.status = response.status;
         apiErr.data = parsed;
         apiErr.response = parsed;
         throw apiErr;
@@ -277,6 +300,26 @@ async function handleOfflineFallback<T>(
   // Handled BEFORE any branchId requirement because offline login resolves branchId!
   // =========================================================================
   if (isPost && endpoint.includes('/auth/login') && (bodyObj.username || bodyObj.phone)) {
+    // Strictly block offline cashier authentication if this device has been deactivated/locked
+    let isLockedLocally = localStorage.getItem('deviceLocked') === 'true';
+    if (!isLockedLocally && isElectron()) {
+      try {
+        const lockState = await (window as any).ipcRenderer?.invoke('device:get-lock-state');
+        if (lockState?.locked) {
+          isLockedLocally = true;
+          localStorage.setItem('deviceLocked', 'true');
+          if (lockState.info) {
+            localStorage.setItem('deviceLockInfo', JSON.stringify(lockState.info));
+          }
+        }
+      } catch (_) {}
+    }
+    if (isLockedLocally) {
+      const lockMsg = 'This terminal has been deactivated and locked by an administrator. Cashiers cannot sign in until it is reactivated.';
+      showToast(lockMsg, 'error');
+      throw new Error(lockMsg);
+    }
+
     console.log('[Offline API] Attempting offline authentication fallback for cashier...');
     const identifier = bodyObj.phone || bodyObj.username || '';
     const inputPassword = bodyObj.password || '';

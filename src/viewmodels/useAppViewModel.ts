@@ -5,6 +5,7 @@ import type {
   Transaction, 
   Supplier, 
   CashierShift,
+  CashierPendingApproval,
   StoreResponse,
   StoreBranch,
   StoreBranchResponse,
@@ -13,6 +14,7 @@ import type {
 } from '../models/types';
 import { INITIAL_PRODUCTS, INITIAL_STORE_SETTINGS, INITIAL_SUPPLIERS } from '../models/mockData';
 import { api } from '../services/api';
+import { cashierApprovalService } from '../services/cashierApprovalService';
 import { showToast } from '../services/toastService';
 import {
   isElectron,
@@ -22,6 +24,7 @@ import {
 } from '../services/offlineSalesService';
 import { websocketService } from '../services/websocketService';
 import { clearAuthStorage, deregisterCurrentDevice } from '../services/deviceService';
+import { startDeviceLockoutListener, stopDeviceLockoutListener } from '../services/deviceLockoutListener';
 import { isJwtExpired, registerSessionExpireCallback, parseJwtPayload } from '../services/authSession';
 import router from '../router';
 
@@ -144,6 +147,9 @@ const searchQuery = ref('');
 const currentShift = ref<CashierShift | null>(null);
 const cashMovementAnalytics = ref<any>(null);
 const shiftSales = ref<any[]>([]);
+const pendingCashierApprovals = ref<CashierPendingApproval[]>([]);
+const isLoadingCashierApprovals = ref(false);
+const showCashierApprovalsModal = ref(false);
 const userPermissions = ref<string[]>(getInitialUserPermissions());
 let inFlightPermissionsPromise: Promise<void> | null = null;
 let lastPermissionsFetchTime = 0;
@@ -547,6 +553,9 @@ export function useAppViewModel() {
 
           return {
             id: s.id,
+            createdAt: s.createdAt || undefined,
+            storeBranchId: s.storeBranchId || undefined,
+            shiftId: s.shiftId || undefined,
             date: (s.createdAt
               ? (() => {
                   const d = new Date(s.createdAt);
@@ -591,6 +600,8 @@ export function useAppViewModel() {
             customerName: s.customerName || undefined,
             customerCode: s.customerCode || undefined,
             reversedById: s.reversedById || null,
+            hasPendingReversal: Boolean(s.hasPendingReversal),
+            pendingReversalStage: s.pendingReversalStage || null,
             status: s.status || (s.reversedById ? 'VOID' : 'PAID'),
           };
         });
@@ -735,15 +746,81 @@ export function useAppViewModel() {
     }
   };
 
-  const reverseTransaction = async (id: string) => {
+  const reverseTransaction = async (id: string, reason?: string) => {
     try {
-      const response = await api.post(`/api/cashier/sales/${id}/reverse`);
+      const response = await api.post(`/api/cashier/sales/${id}/reverse`, reason ? { reason } : undefined);
       showToast(response.message || 'Transaction reversed successfully', 'success');
       await fetchShiftSales(); // Refresh the list
       await fetchCurrentShift(); // Refresh shift balances
       return true;
     } catch (err: any) {
       showToast(err.message || 'Failed to reverse transaction', 'error');
+      return false;
+    }
+  };
+
+  const reverseSaleAsSupervisor = async (id: string, reason?: string): Promise<{ success: boolean; status?: string; stage?: string; message?: string }> => {
+    try {
+      const response = await api.post<any>(`/api/sales/${id}/reverse`, reason ? { reason } : {});
+      showToast(response?.message || 'Sale reversal processed', response?.status === 'PENDING_APPROVAL' ? 'info' : 'success');
+      return {
+        success: true,
+        status: response?.status,
+        stage: response?.stage,
+        message: response?.message
+      };
+    } catch (err: any) {
+      showToast(err.message || 'Failed to reverse transaction', 'error');
+      return { success: false, message: err.message };
+    }
+  };
+
+  const fetchPendingCashierApprovals = async (options?: { suppressToast?: boolean }) => {
+    const token = localStorage.getItem('accessToken');
+    if (!token || isJwtExpired(token)) {
+      pendingCashierApprovals.value = [];
+      return [];
+    }
+    if (userRole.value !== 'CASHIER') {
+      pendingCashierApprovals.value = [];
+      return [];
+    }
+    isLoadingCashierApprovals.value = true;
+    try {
+      const list = await cashierApprovalService.getPending(undefined, { suppressToast: options?.suppressToast ?? true });
+      pendingCashierApprovals.value = list || [];
+      return pendingCashierApprovals.value;
+    } catch (err) {
+      console.warn('Failed to fetch pending cashier approvals:', err);
+      return pendingCashierApprovals.value;
+    } finally {
+      isLoadingCashierApprovals.value = false;
+    }
+  };
+
+  const approveCashierApproval = async (id: string): Promise<boolean> => {
+    try {
+      await cashierApprovalService.approve(id);
+      showToast('Approval confirmed and executed successfully', 'success');
+      await fetchPendingCashierApprovals({ suppressToast: true });
+      await fetchCurrentShift();
+      await fetchShiftSales();
+      return true;
+    } catch (err: any) {
+      showToast(err.message || 'Failed to approve request', 'error');
+      return false;
+    }
+  };
+
+  const rejectCashierApproval = async (id: string, reason?: string): Promise<boolean> => {
+    try {
+      await cashierApprovalService.reject(id, reason);
+      showToast('Request rejected', 'info');
+      await fetchPendingCashierApprovals({ suppressToast: true });
+      await fetchCurrentShift();
+      return true;
+    } catch (err: any) {
+      showToast(err.message || 'Failed to reject request', 'error');
       return false;
     }
   };
@@ -985,6 +1062,7 @@ export function useAppViewModel() {
     if (userRole.value === 'CASHIER') {
       fetchCurrentShift();
     }
+    startDeviceLockoutListener();
     nextTick(() => {
       const hasMultiStores = userStores.value && userStores.value.length > 1;
       const currentStore = userStores.value.find(s => s.id === activeStoreId.value);
@@ -1003,6 +1081,7 @@ export function useAppViewModel() {
 
   const handleLogout = () => {
     // Note: Active shifts persist across sessions and are strictly closed only via closeShift.
+    stopDeviceLockoutListener();
     deregisterCurrentDevice().catch(() => {});
     websocketService.disconnect();
     if (isElectron()) {
@@ -1295,5 +1374,12 @@ export function useAppViewModel() {
     hasPermission,
     hasCategoryAccess,
     reverseTransaction,
+    reverseSaleAsSupervisor,
+    pendingCashierApprovals,
+    isLoadingCashierApprovals,
+    showCashierApprovalsModal,
+    fetchPendingCashierApprovals,
+    approveCashierApproval,
+    rejectCashierApproval,
   };
 }

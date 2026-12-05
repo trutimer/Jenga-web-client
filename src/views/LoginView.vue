@@ -42,6 +42,54 @@
           </div>
         </header>
 
+        <!-- Locked Terminal Banner (Blocks Cashier Access) -->
+        <div 
+          v-if="deviceLockStateRef.locked" 
+          class="p-4 rounded-2xl bg-gradient-to-br from-rose-500/10 via-error-container/30 to-amber-500/10 border border-error/30 shadow-sm flex flex-col gap-3 animate-fade-up"
+        >
+          <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-xl bg-error text-white flex items-center justify-center shrink-0 shadow-md shadow-error/25">
+              <ShieldOff class="w-5 h-5" />
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h3 class="text-sm font-black text-error tracking-tight">{{ $t('devices.terminalLockedTitle') }}</h3>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-error/15 text-error border border-error/25">
+                  {{ $t('devices.lockedBadge') }}
+                </span>
+              </div>
+              <p class="text-xs text-on-surface-variant leading-relaxed mt-1 font-medium">
+                {{ deviceLockStateRef.info?.message || $t('devices.terminalLockedDesc') }}
+              </p>
+            </div>
+          </div>
+
+          <div v-if="deviceLockStateRef.info?.reason || deviceLockStateRef.info?.lockedAt" class="bg-surface-container-lowest/80 rounded-xl px-3 py-2 border border-error/15 text-[11px] flex flex-wrap items-center justify-between gap-2 font-mono text-on-surface-variant">
+            <span v-if="deviceLockStateRef.info?.reason" class="truncate">
+              <strong class="text-on-surface">{{ $t('devices.reasonLabel') }}:</strong> {{ deviceLockStateRef.info.reason }}
+            </span>
+            <span v-if="deviceLockStateRef.info?.lockedAt" class="text-[10px] text-outline shrink-0">
+              {{ formatLastActive(deviceLockStateRef.info.lockedAt) }}
+            </span>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <span class="text-[11px] font-semibold text-amber-800 dark:text-amber-400 flex items-center gap-1.5">
+              <Clock class="w-3.5 h-3.5 shrink-0" />
+              <span>{{ $t('devices.shiftPreservedNotice') }}</span>
+            </span>
+            <button
+              type="button"
+              @click="checkDeviceUnlockStatus"
+              :disabled="isCheckingLockStatus"
+              class="px-3 py-1.5 rounded-lg bg-surface-container-lowest hover:bg-surface-container border border-outline-variant text-[11px] font-bold text-primary transition-all cursor-pointer flex items-center gap-1.5 shrink-0 shadow-2xs disabled:opacity-50"
+            >
+              <RotateCw class="w-3 h-3" :class="isCheckingLockStatus ? 'animate-spin' : ''" />
+              <span>{{ isCheckingLockStatus ? $t('devices.checkingStatus') : $t('devices.checkStatus') }}</span>
+            </button>
+          </div>
+        </div>
+
         <!-- 2FA Step Form -->
         <form v-if="showTwoFactorStep" @submit.prevent="() => handleTwoFactorSubmit(false)" class="flex flex-col gap-5">
           <div v-if="error" class="p-3 bg-error-container text-on-error-container rounded-lg text-sm font-medium border border-error/10 flex items-center gap-2">
@@ -489,7 +537,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { api } from '../services/api';
 import { isElectron, cacheAuthCredentials } from '../services/offlineSalesService';
@@ -508,6 +556,7 @@ import {
   ArrowRight, 
   ShieldCheck, 
   ShieldAlert, 
+  ShieldOff,
   ExternalLink, 
   X, 
   RotateCw,
@@ -521,7 +570,15 @@ import {
   Download,
   CheckCircle2
 } from 'lucide-vue-next';
-import { getDesktopDeviceMetadata, clearAuthStorage } from '../services/deviceService';
+import {
+  getDesktopDeviceMetadata,
+  clearAuthStorage,
+  deviceLockStateRef,
+  getDeviceLockState,
+  setDeviceLockState,
+  deviceService
+} from '../services/deviceService';
+import { showToast } from '../services/toastService';
 import { parseJwtPayload } from '../services/authSession';
 import { isZoomActive, triggerLoginZoom } from '../services/loginAnimation';
 
@@ -618,6 +675,35 @@ const getDeviceFingerprint = async () => {
   return null;
 };
 
+const isCheckingLockStatus = ref(false);
+
+const checkDeviceUnlockStatus = async () => {
+  if (isCheckingLockStatus.value) return;
+  isCheckingLockStatus.value = true;
+  try {
+    const fp = await getDeviceFingerprint();
+    const res = await deviceService.checkCurrentDeviceStatus(fp || undefined);
+    if (res && !res.locked) {
+      error.value = '';
+      showToast(t('devices.deviceUnlockedToast'), 'success');
+    } else if (res?.locked) {
+      showToast(t('devices.stillLockedToast'), 'warning');
+    }
+  } catch {
+    showToast(t('devices.statusCheckFailedToast'), 'error');
+  } finally {
+    isCheckingLockStatus.value = false;
+  }
+};
+
+onMounted(async () => {
+  await getDeviceLockState();
+  if (isElectron() && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+    const fp = await getDeviceFingerprint();
+    await deviceService.checkCurrentDeviceStatus(fp || undefined);
+  }
+});
+
 const processSuccessfulLogin = async (res: any) => {
   if (isElectron() && res.user?.role === 'SUPER_ADMIN') {
     isLoggingIn.value = false;
@@ -630,6 +716,13 @@ const processSuccessfulLogin = async (res: any) => {
     isLoggingIn.value = false;
     clearAuthStorage();
     error.value = t('auth.superAdminTerminalError');
+    return;
+  }
+
+  if ((res.user?.role || '').toUpperCase() === 'CASHIER' && deviceLockStateRef.value.locked) {
+    isLoggingIn.value = false;
+    clearAuthStorage();
+    error.value = t('devices.lockedCashierBlocked');
     return;
   }
 
@@ -842,6 +935,11 @@ const handleSubmit = async (confirmTransfer: boolean = false) => {
     const deviceFingerprint = await getDeviceFingerprint();
     const desktopMetadata = getDesktopDeviceMetadata(confirmTransfer, deviceFingerprint);
 
+    // If device is locally marked locked and we are online, re-verify live status first
+    if (deviceLockStateRef.value.locked && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      await deviceService.checkCurrentDeviceStatus(deviceFingerprint || desktopMetadata?.deviceId || undefined);
+    }
+
     // If web and Turnstile token is empty, try getting response from widget
     if (!isDesktop && !turnstileToken.value && turnstileRef.value) {
       const resp = turnstileRef.value.getResponse();
@@ -906,6 +1004,25 @@ const handleSubmit = async (confirmTransfer: boolean = false) => {
       return;
     }
 
+    const errCode = String(err.data?.error || err.data?.code || '').toUpperCase();
+    if (
+      err.status === 423 ||
+      errCode === 'DEVICE_LOCKED' ||
+      errCode === 'DEVICE_DEACTIVATED' ||
+      err.data?.deviceLocked === true ||
+      err.data?.locked === true
+    ) {
+      await setDeviceLockState(true, {
+        reason: err.data?.reason || err.data?.deactivationReason,
+        message: err.data?.message || err.message || t('devices.lockedCashierBlocked'),
+        deactivatedByName: err.data?.deactivatedByName,
+        lockedAt: err.data?.deactivatedAt || new Date().toISOString(),
+        keepShiftOpen: true
+      });
+      error.value = err.data?.message || err.message || t('devices.lockedCashierBlocked');
+      return;
+    }
+
     const msg = err.data?.message || err.message || t('auth.invalidCredentials');
     if (typeof msg === 'string' && msg.toLowerCase().includes('license')) {
       showLicenseModal.value = true;
@@ -935,6 +1052,11 @@ const handleTwoFactorSubmit = async (confirmTransfer: boolean = false) => {
     const isDesktop = isElectron();
     const deviceFingerprint = await getDeviceFingerprint();
     const desktopMetadata = getDesktopDeviceMetadata(confirmTransfer, deviceFingerprint);
+
+    // If device is locally marked locked and we are online, re-verify live status first
+    if (deviceLockStateRef.value.locked && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      await deviceService.checkCurrentDeviceStatus(deviceFingerprint || desktopMetadata?.deviceId || undefined);
+    }
 
     const payload: any = { 
       twoFactorToken: pendingTwoFactorToken.value,
@@ -970,6 +1092,25 @@ const handleTwoFactorSubmit = async (confirmTransfer: boolean = false) => {
       conflictDevice.value = err.data?.currentDevice || null;
       conflictMessage.value = err.data?.message || 'This account is currently active on another device.';
       showConflictModal.value = true;
+      return;
+    }
+
+    const errCode = String(err.data?.error || err.data?.code || '').toUpperCase();
+    if (
+      err.status === 423 ||
+      errCode === 'DEVICE_LOCKED' ||
+      errCode === 'DEVICE_DEACTIVATED' ||
+      err.data?.deviceLocked === true ||
+      err.data?.locked === true
+    ) {
+      await setDeviceLockState(true, {
+        reason: err.data?.reason || err.data?.deactivationReason,
+        message: err.data?.message || err.message || t('devices.lockedCashierBlocked'),
+        deactivatedByName: err.data?.deactivatedByName,
+        lockedAt: err.data?.deactivatedAt || new Date().toISOString(),
+        keepShiftOpen: true
+      });
+      error.value = err.data?.message || err.message || t('devices.lockedCashierBlocked');
       return;
     }
 

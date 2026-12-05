@@ -29,25 +29,25 @@
     <!-- Dropdown Panel -->
     <div
       v-if="isOpen"
-      class="absolute right-0 top-full mt-2.5 w-84 sm:w-96 max-w-[calc(100vw-2rem)] bg-surface rounded-2xl border border-outline-variant shadow-2xl z-50 flex flex-col overflow-hidden animate-fade-down max-h-[85vh]"
+      class="fixed inset-x-3 top-[4.5rem] sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2.5 w-auto sm:w-96 sm:max-w-[calc(100vw-2rem)] bg-surface rounded-2xl border border-outline-variant shadow-2xl z-50 flex flex-col overflow-hidden animate-fade-down max-h-[calc(100dvh-5.5rem)] sm:max-h-[85vh]"
     >
       <!-- Header -->
-      <div class="p-4 border-b border-outline-variant/60 bg-surface-container-lowest/80 backdrop-blur-sm flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <div class="w-8 h-8 rounded-lg bg-primary-container/30 text-primary flex items-center justify-center">
+      <div class="p-4 border-b border-outline-variant/60 bg-surface-container-lowest/80 backdrop-blur-sm flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-primary-container/30 text-primary flex items-center justify-center shrink-0">
             <BellRing class="w-4 h-4" />
           </div>
-          <div>
-            <div class="flex items-center gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
               <h3 class="text-sm font-black text-on-surface tracking-tight">{{ $t('notifications.title') }}</h3>
               <span
                 v-if="unreadCount > 0"
-                class="px-2 py-0.2 bg-primary/10 text-primary border border-primary/20 text-[10px] font-mono font-bold rounded-full"
+                class="px-2 py-0.2 bg-primary/10 text-primary border border-primary/20 text-[10px] font-mono font-bold rounded-full shrink-0"
               >
                 {{ $t('notifications.newBadge', { count: unreadCount }) }}
               </span>
             </div>
-            <p class="text-[11px] text-on-surface-variant font-medium">{{ $t('notifications.subtitle') }}</p>
+            <p class="text-[11px] text-on-surface-variant font-medium truncate">{{ $t('notifications.subtitle') }}</p>
           </div>
         </div>
 
@@ -56,7 +56,7 @@
           v-if="unreadCount > 0"
           @click="handleMarkAllAsRead"
           :disabled="isActionLoading"
-          class="text-[11px] font-bold text-primary hover:text-primary/80 hover:underline flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+          class="text-[11px] font-bold text-primary hover:text-primary/80 hover:underline flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 shrink-0"
           :title="$t('notifications.markAllRead')"
         >
           <CheckCheck class="w-3.5 h-3.5" />
@@ -130,7 +130,7 @@
       </div>
 
       <!-- Notifications List Area -->
-      <div class="overflow-y-auto max-h-[55vh] divide-y divide-outline-variant/40 bg-surface">
+      <div class="flex-1 min-h-0 overflow-y-auto sm:max-h-[55vh] divide-y divide-outline-variant/40 bg-surface">
         <!-- Loading State -->
         <div v-if="isLoading && notifications.length === 0" class="py-12 flex flex-col items-center justify-center gap-2 text-on-surface-variant">
           <Loader2 class="w-6 h-6 animate-spin text-primary" />
@@ -297,6 +297,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useNotificationViewModel } from '../../viewmodels/useNotificationViewModel';
+import { useAppViewModel } from '../../viewmodels/useAppViewModel';
 import type { NotificationType, NotificationPriority, NotificationInboxItem } from '../../models/types';
 import { t } from '../../i18n';
 import {
@@ -324,6 +325,7 @@ import { desktopNotificationService } from '../../services/desktopNotificationSe
 
 const router = useRouter();
 const vm = useNotificationViewModel();
+const appVm = useAppViewModel();
 
 const isElectronApp = computed(() => isElectron());
 const permissionState = ref(desktopNotificationService.getPermissionState());
@@ -450,6 +452,15 @@ const handleActionNavigate = async (item: NotificationInboxItem) => {
     await markAsRead(item.recipientId);
   }
   isOpen.value = false;
+
+  // If user is CASHIER, open Cashier Approvals modal for drawer/reversal requests rather than Maker-Checker settings
+  const isCashierUser = String(appVm.userRole.value || '').toUpperCase() === 'CASHIER';
+  const typeUpper = String(item.type || '').toUpperCase();
+  if (isCashierUser && (typeUpper === 'REVERSAL_TRANSACTION' || typeUpper === 'CASH_MOVEMENT' || isMakerCheckerNotification(item))) {
+    appVm.fetchPendingCashierApprovals({ suppressToast: true });
+    appVm.showCashierApprovalsModal.value = true;
+    return;
+  }
 
   // If notification is of type maker-checker (approval), redirect user to "Pending Approvals Queue"
   if (isMakerCheckerNotification(item)) {

@@ -1,8 +1,28 @@
 import { ref, type Ref } from 'vue';
 import { Client, type IMessage, type StompSubscription } from '@stomp/stompjs';
 import { BASE_URL } from './api';
-import { isElectron } from './offlineSalesService';
 import { isJwtExpired } from './authSession';
+
+export interface RealtimeDeviceEvent {
+  eventType?: 'DEVICE_DEACTIVATED' | 'DEVICE_LOCKED' | 'DEVICE_ACTIVATED' | 'DEVICE_UNLOCKED' | 'FORCE_LOGOUT' | string;
+  type?: string;
+  action?: string;
+  deviceId?: string;
+  deviceFingerprint?: string;
+  storeId?: string;
+  branchId?: string;
+  cashierId?: string;
+  userId?: string;
+  status?: string;
+  locked?: boolean;
+  isLocked?: boolean;
+  keepShiftOpen?: boolean;
+  reason?: string;
+  message?: string;
+  deactivatedByName?: string;
+  deactivatedAt?: string;
+  timestamp?: string;
+}
 
 export type WebSocketConnectionState = 'DISCONNECTED' | 'CONNECTING' | 'CONNECTED' | 'RECONNECTING';
 
@@ -107,10 +127,6 @@ class WebSocketService {
    * Initializes and starts the STOMP connection via native browser WebSocket
    */
   public connect(): void {
-    if (isElectron()) {
-      return; // WebSocket does not apply to the desktop version (Electron)
-    }
-
     const token = localStorage.getItem('accessToken');
     if (!token || token === 'null' || token === 'undefined' || token.trim() === '' || isJwtExpired(token)) {
       return; // No token available or token expired; do not attempt connection
@@ -272,10 +288,6 @@ class WebSocketService {
    * Subscribe to an arbitrary topic. Returns an unsubscribe function.
    */
   public subscribe<T = any>(topic: string, callback: MessageCallback<T>): () => void {
-    if (isElectron()) {
-      return () => {}; // No-op for Electron desktop version
-    }
-
     if (!this.topicListeners.has(topic)) {
       this.topicListeners.set(topic, new Set());
     }
@@ -402,6 +414,27 @@ class WebSocketService {
    */
   public onSystemHealth(callback: MessageCallback<RealtimeHealthEvent>): () => void {
     return this.subscribe<RealtimeHealthEvent>('/topic/system/health', callback);
+  }
+
+  /**
+   * Real-time device lifecycle & deactivation lockout events for a specific terminal
+   */
+  public onDeviceEvents(deviceId: string, callback: MessageCallback<RealtimeDeviceEvent>): () => void {
+    if (!deviceId) return () => {};
+    const unsubSingular = this.subscribe<RealtimeDeviceEvent>(`/topic/device/${deviceId}`, callback);
+    const unsubPlural = this.subscribe<RealtimeDeviceEvent>(`/topic/devices/${deviceId}`, callback);
+    return () => {
+      unsubSingular();
+      unsubPlural();
+    };
+  }
+
+  /**
+   * Real-time store-wide device status updates (deactivations, activations, live sessions)
+   */
+  public onStoreDeviceEvents(storeId: string, callback: MessageCallback<RealtimeDeviceEvent>): () => void {
+    if (!storeId) return () => {};
+    return this.subscribe<RealtimeDeviceEvent>(`/topic/store/${storeId}/devices`, callback);
   }
 }
 

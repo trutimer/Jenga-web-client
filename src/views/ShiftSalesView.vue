@@ -172,7 +172,7 @@
           </div>
 
           <!-- Actions -->
-          <div v-if="selectedSale.status !== 'VOID' && selectedSale.status !== 'REFUNDED'" class="flex justify-end pt-4 border-t border-outline-variant mt-2">
+          <div v-if="selectedSale.status !== 'VOID' && selectedSale.status !== 'REFUNDED' && !selectedSale.hasPendingReversal && selectedSale.status !== 'PENDING_APPROVAL'" class="flex justify-end pt-4 border-t border-outline-variant mt-2">
             <button 
               @click="confirmReverse(selectedSale.id)"
               :disabled="isReversing"
@@ -181,6 +181,12 @@
               <RotateCcw class="w-4 h-4" />
               <span>{{ isReversing ? $t('common.loading') : $t('shiftSales.reverseTransaction') }}</span>
             </button>
+          </div>
+          <div v-else-if="selectedSale.hasPendingReversal || selectedSale.status === 'PENDING_APPROVAL'" class="flex justify-center pt-4 border-t border-outline-variant mt-2">
+            <span class="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-800 font-black uppercase tracking-wider text-xs flex items-center gap-2">
+              <AlertCircle class="w-4 h-4" />
+              Reversal Pending Approval
+            </span>
           </div>
           <div v-else class="flex justify-center pt-4 border-t border-outline-variant mt-2">
             <span class="text-error font-black uppercase tracking-widest text-sm flex items-center gap-2">
@@ -233,9 +239,13 @@
                 <td class="px-5 py-4">
                   <span 
                     class="px-3 py-1.5 rounded-full text-xs font-black uppercase tracking-wider"
-                    :class="(sale.status === 'COMPLETED' || sale.status === 'PAID') ? 'bg-emerald-100 text-emerald-800' : 'bg-error-container text-on-error-container'"
+                    :class="sale.hasPendingReversal || sale.status === 'PENDING_APPROVAL'
+                      ? 'bg-amber-100 text-amber-800'
+                      : (sale.status === 'VOID' || sale.status === 'REFUNDED' || sale.status === 'REVERSED'
+                        ? 'bg-error-container text-on-error-container'
+                        : 'bg-emerald-100 text-emerald-800')"
                   >
-                    {{ sale.status }}
+                    {{ sale.hasPendingReversal || sale.status === 'PENDING_APPROVAL' ? 'PENDING REVERSAL' : (sale.status === 'VOID' ? 'REVERSED' : sale.status) }}
                   </span>
                 </td>
                 <td class="px-5 py-4 text-right font-mono font-black text-primary" :class="(sale.status === 'VOID' || sale.status === 'REFUNDED') ? 'line-through opacity-50' : ''">

@@ -748,3 +748,35 @@ export function reconcileAndCleanOutbox(branchId?: string): { resolvedDuplicates
     prunedCompleted: completedResult.changes
   }
 }
+
+// ----------------- Device Lockout State Persistence ----------------- //
+
+export function setDeviceLockState(locked: boolean, info?: any): { locked: boolean; info: any | null } {
+  const db = getDB()
+  const now = Date.now()
+  const upsertStmt = db.prepare(`
+    INSERT OR REPLACE INTO cache_metadata (cache_key, cache_value, updated_at)
+    VALUES (?, ?, ?)
+  `)
+  upsertStmt.run('device_locked', locked ? 'true' : 'false', now)
+  if (locked && info) {
+    upsertStmt.run('device_lock_info', JSON.stringify(info), now)
+  } else if (!locked) {
+    db.prepare(`DELETE FROM cache_metadata WHERE cache_key = 'device_lock_info'`).run()
+  }
+  return { locked, info: locked ? (info || null) : null }
+}
+
+export function getDeviceLockState(): { locked: boolean; info: any | null } {
+  const db = getDB()
+  const lockedRow = db.prepare(`SELECT cache_value FROM cache_metadata WHERE cache_key = 'device_locked'`).get() as { cache_value: string } | undefined
+  const infoRow = db.prepare(`SELECT cache_value FROM cache_metadata WHERE cache_key = 'device_lock_info'`).get() as { cache_value: string } | undefined
+  const locked = lockedRow?.cache_value === 'true'
+  let info: any | null = null
+  if (locked && infoRow?.cache_value) {
+    try {
+      info = JSON.parse(infoRow.cache_value)
+    } catch (_) {}
+  }
+  return { locked, info }
+}

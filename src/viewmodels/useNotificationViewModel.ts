@@ -5,6 +5,7 @@ import { showToast } from '../services/toastService';
 import { websocketService, type RealtimeNotificationEvent } from '../services/websocketService';
 import { isElectron } from '../services/offlineSalesService';
 import { desktopNotificationService } from '../services/desktopNotificationService';
+import { parseJwtPayload } from '../services/authSession';
 
 // Global shared state for real-time notification synchronization across views
 const unreadCount = ref<number>(0);
@@ -72,6 +73,12 @@ export function useNotificationViewModel() {
                       actionUrl: item.actionUrl,
                       priority: item.priority
                     });
+                    const itemType = String(item.type || '').toUpperCase();
+                    if (itemType === 'REVERSAL_TRANSACTION' || itemType === 'CASH_MOVEMENT') {
+                      window.dispatchEvent(new CustomEvent('cashier-approvals-updated'));
+                    } else if (itemType === 'STOCK_MOVEMENT') {
+                      window.dispatchEvent(new CustomEvent('goods-received-updated'));
+                    }
                   }
                 }
               }
@@ -236,10 +243,20 @@ export function useNotificationViewModel() {
         actionUrl: event.actionUrl,
         priority: event.priority
       });
+
+      const evtType = String(event.type || '').toUpperCase();
+      if (evtType === 'REVERSAL_TRANSACTION' || evtType === 'CASH_MOVEMENT') {
+        window.dispatchEvent(new CustomEvent('cashier-approvals-updated'));
+      } else if (evtType === 'STOCK_MOVEMENT') {
+        window.dispatchEvent(new CustomEvent('goods-received-updated'));
+      }
     };
 
+    const roleFromToken = String(parseJwtPayload(localStorage.getItem('accessToken'))?.role || '').toUpperCase();
+    const isCashier = roleFromToken === 'CASHIER';
+
     const unsubUser = userId ? websocketService.onUserNotifications(userId, handleIncoming) : () => {};
-    const unsubStore = (storeId && storeId !== 'null' && storeId !== 'undefined')
+    const unsubStore = (!isCashier && storeId && storeId !== 'null' && storeId !== 'undefined')
       ? websocketService.onStoreNotifications(storeId, handleIncoming)
       : () => {};
 

@@ -57,6 +57,9 @@ export interface CartItem {
 export interface Transaction {
   id: string;
   date: string;
+  createdAt?: string;
+  storeBranchId?: string;
+  shiftId?: string;
   items: CartItem[];
   subtotal: number;
   discount: number;
@@ -73,6 +76,8 @@ export interface Transaction {
   customerName?: string;
   customerCode?: string;
   reversedById?: string | null;
+  hasPendingReversal?: boolean;
+  pendingReversalStage?: 'MAKER_CHECKER' | 'CASHIER_APPROVAL' | string | null;
   status?: 'PAID' | 'UNPAID' | 'VOID' | 'PARTIALLY_PAID' | 'SUCCESS' | string;
   cartDiscountType?: 'NONE' | 'PERCENTAGE' | 'FIXED_AMOUNT';
   cartDiscountRate?: number;
@@ -143,7 +148,7 @@ export interface StoreSettings {
   branches?: StoreBranchResponse[];
 }
 
-export type ViewType = 'login' | 'select-branch' | 'dashboard' | 'checkout' | 'inventory' | 'reports' | 'settings' | 'receipt' | 'stock-in' | 'suppliers' | 'users' | 'profile' | 'customers' | 'finance';
+export type ViewType = 'login' | 'select-branch' | 'dashboard' | 'checkout' | 'inventory' | 'reports' | 'settings' | 'receipt' | 'stock-in' | 'suppliers' | 'users' | 'devices' | 'profile' | 'customers' | 'finance';
 
 export type CustomerType = 'PERSON' | 'COMPANY';
 export type CustomerStatus = 'ACTIVE' | 'INACTIVE';
@@ -409,6 +414,9 @@ export interface CashierShift {
   discrepancy?: number;
   totalSales: number;
   notes?: string;
+  pendingReversalCount?: number;
+  heldCashPoCount?: number;
+  heldCashPoAmount?: number;
 }
 
 export interface CashMovement {
@@ -1069,6 +1077,9 @@ export interface ShiftAuditItem {
   discrepancy: number;
   totalSales: number;
   notes?: string;
+  pendingReversalCount?: number;
+  heldCashPoCount?: number;
+  heldCashPoAmount?: number;
 }
 
 export interface TillDiscrepancyOverview {
@@ -1317,6 +1328,37 @@ export interface StoreApprovalPolicyUpdateRequest {
   storeBranchId?: string;
 }
 
+export type CashierApprovalType =
+  | 'SUPPLIER_PAYMENT'
+  | 'CASH_PURCHASE'
+  | 'EXPENSE_PAYOUT'
+  | 'SALE_REVERSAL';
+
+export type CashierApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface CashierPendingApproval {
+  id: string;
+  storeId?: string;
+  storeName?: string;
+  branchId?: string;
+  branchName?: string;
+  shiftId?: string;
+  shiftStatus?: 'OPEN' | 'CLOSED' | string;
+  cashierId?: string;
+  cashierName?: string;
+  requestedById?: string;
+  requestedByName?: string;
+  approvalType: CashierApprovalType;
+  referenceId: string;
+  amount: number;
+  notes?: string;
+  payloadSnapshot?: string;
+  status: CashierApprovalStatus;
+  rejectionReason?: string;
+  actionedAt?: string;
+  createdAt: string;
+}
+
 // ==========================================
 // MULTI-BRANCH PRICING & PROMOTIONAL RULES
 // ==========================================
@@ -1395,4 +1437,158 @@ export interface MakerCheckerRequest {
 export interface MakerCheckerDecisionRequest {
   reason?: string;
   notes?: string;
+}
+
+// ==========================================
+// DEVICE MANAGEMENT & LOCKOUT TYPES
+// ==========================================
+
+export type DeviceStatus = 'ACTIVE' | 'DEACTIVATED' | 'LOCKED' | 'INACTIVE' | string;
+
+export interface DeviceOpenShiftInfo {
+  shiftId: string;
+  id?: string;
+  cashierId: string;
+  cashierName: string;
+  branchId?: string;
+  branchName?: string;
+  openedAt: string;
+  openingCash: number;
+  expectedCash?: number;
+  totalSales?: number;
+  status: string;
+}
+
+export interface DeviceCashierUsage {
+  userId: string;
+  cashierId?: string;
+  fullName: string;
+  cashierName?: string;
+  phone?: string;
+  role?: UserRole | string;
+  branchId?: string;
+  branchName?: string;
+  lastLoginAt?: string;
+  lastActiveAt?: string;
+  loginCount?: number;
+  totalSalesCount?: number;
+  isCurrentlyLoggedIn?: boolean;
+  hasOpenShift?: boolean;
+  openShift?: DeviceOpenShiftInfo | null;
+}
+
+export interface ManagedDevice {
+  id: string;
+  deviceId: string;
+  deviceFingerprint?: string;
+  storeId: string;
+  storeName?: string;
+  branchId?: string | null;
+  branchName?: string | null;
+  deviceName?: string;
+  deviceType: 'DESKTOP' | 'MOBILE' | 'TABLET' | 'WEB' | string;
+  osName?: string;
+  osVersion?: string;
+  deviceModel?: string;
+  deviceManufacturer?: string;
+  appVersion?: string;
+  status: DeviceStatus;
+  isActive: boolean;
+  isLocked: boolean;
+  isOnline?: boolean;
+  deactivatedAt?: string | null;
+  deactivatedById?: string | null;
+  deactivatedByName?: string | null;
+  deactivationReason?: string | null;
+  lastActiveAt?: string | null;
+  registeredAt?: string | null;
+  createdAt?: string | null;
+  currentUserId?: string | null;
+  currentUserName?: string | null;
+  hasOpenShift: boolean;
+  openShift?: DeviceOpenShiftInfo | null;
+  openShifts?: DeviceOpenShiftInfo[];
+  cashiers?: DeviceCashierUsage[];
+}
+
+export interface DeviceLockInfo {
+  deviceId?: string;
+  reason?: string;
+  message?: string;
+  lockedAt?: string;
+  deactivatedByName?: string;
+  keepShiftOpen?: boolean;
+}
+
+export interface DeactivateDeviceResponse {
+  device?: ManagedDevice;
+  shiftKeptOpen?: boolean;
+  websocketNotified?: boolean;
+  loggedOutCashierId?: string;
+  loggedOutCashierName?: string;
+  message?: string;
+}
+
+export interface DeviceAuditLog {
+  id: number;
+  deviceId: string;
+  rawDeviceId?: string | null;
+  deviceName?: string;
+  branchId?: string | null;
+  branchName?: string | null;
+  action: 'DEVICE_DEACTIVATED' | 'DEVICE_REACTIVATED' | string;
+  reason?: string | null;
+  openShiftKeptOpen?: boolean;
+  oldValue?: Record<string, any> | null;
+  newValue?: Record<string, any> | null;
+  performedById?: string | null;
+  performedByName?: string | null;
+  performedByPhone?: string | null;
+  createdAt: string;
+}
+
+export interface ExpenseAccountSummary {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  accountCategory?: string | null;
+  amount: number;
+  count: number;
+}
+
+export interface ExpenseOperationItem {
+  id: string;
+  journalEntryId: string;
+  entryNumber: string;
+  entryDate: string;
+  createdAt: string;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  accountCategory?: string | null;
+  referenceType: string;
+  referenceId?: string | null;
+  description: string;
+  amount: number;
+  debit: number;
+  credit: number;
+  branchId?: string | null;
+  branchName?: string | null;
+  recordedByName?: string | null;
+}
+
+export interface ExpenseOperationsReportResponse {
+  storeId: string;
+  branchId?: string | null;
+  branchName?: string | null;
+  startDate: string;
+  endDate: string;
+  currency: string;
+  totalExpenses: number;
+  cashPayoutTotal: number;
+  operationalLossesTotal: number;
+  directExpensesTotal: number;
+  entriesCount: number;
+  accountBreakdown: ExpenseAccountSummary[];
+  items: ExpenseOperationItem[];
 }

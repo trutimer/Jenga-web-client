@@ -187,6 +187,25 @@
           <span>{{ $t('receipt.reprintDocket') }}</span>
         </button>
 
+        <!-- Action: Supervisor Sale Reversal (Admin / Manager) -->
+        <div
+          v-if="transaction.hasPendingReversal || transaction.status === 'PENDING_APPROVAL'"
+          class="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold text-center"
+        >
+          {{ transaction.pendingReversalStage === 'CASHIER_APPROVAL'
+            ? ($t('shiftDetails.pendingCashierConfirmation') || 'Awaiting Cashier Confirmation')
+            : ($t('shiftDetails.pendingAdminApproval') || 'Reversal Pending Admin Approval') }}
+        </div>
+        <button
+          v-else-if="canSupervisorReverse && transaction.status !== 'VOID' && transaction.status !== 'REFUNDED'"
+          type="button"
+          @click="openReversalModal"
+          class="w-full h-11 py-2.5 flex items-center justify-center gap-2 bg-error/10 hover:bg-error text-error hover:text-white font-bold text-xs rounded-lg transition-colors border border-error/25 cursor-pointer"
+        >
+          <RotateCcw class="w-4 h-4" />
+          <span>{{ $t('shiftSales.reverseTransaction') || 'Reverse / Void' }}</span>
+        </button>
+
         <div class="h-px w-full bg-outline-variant/30 my-2"></div>
 
         <!-- Action: Return -->
@@ -200,15 +219,61 @@
         </button>
       </div>
     </div>
+
+    <!-- Supervisor Reversal Modal -->
+    <Modal
+      :isOpen="showReversalModal"
+      :title="$t('shiftSales.reverseModalTitle') || 'Confirm Transaction Reversal'"
+      :onClose="() => showReversalModal = false"
+      maxWidth="max-w-md"
+    >
+      <div class="space-y-4">
+        <p class="text-xs text-on-surface-variant leading-relaxed">
+          {{ $t('shiftDetails.cashReversalNotice') || 'Reversing a cash sale initiated by a Manager/Admin requires Cashier confirmation before cash/stock adjustments apply. Fiscal period must still be open.' }}
+        </p>
+        <div class="space-y-1.5">
+          <label class="text-[11px] font-mono font-bold text-on-surface-variant uppercase tracking-wider">
+            {{ $t('cashMovements.reason') || 'Reason' }}
+          </label>
+          <textarea
+            v-model="reversalReason"
+            rows="3"
+            :placeholder="$t('shiftDetails.reversalReasonPlaceholder') || 'Enter reason for reversing this sale...'"
+            class="w-full px-3 py-2 text-xs rounded-xl bg-surface-container border border-outline-variant focus:border-error outline-none text-on-surface resize-none"
+          ></textarea>
+        </div>
+      </div>
+      <template #footer>
+        <div class="flex gap-2 w-full">
+          <button
+            type="button"
+            @click="showReversalModal = false"
+            :disabled="isReversing"
+            class="flex-1 py-2.5 rounded-xl text-xs font-bold text-on-surface-variant hover:bg-surface-container border border-outline-variant bg-transparent cursor-pointer"
+          >
+            {{ $t('common.cancel') }}
+          </button>
+          <button
+            type="button"
+            @click="confirmReversal"
+            :disabled="isReversing || !reversalReason.trim()"
+            class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-error text-white hover:bg-opacity-90 border-0 cursor-pointer disabled:opacity-50"
+          >
+            {{ isReversing ? $t('common.processing') : ($t('shiftSales.confirmReverseBtn') || 'Confirm & Reverse') }}
+          </button>
+        </div>
+      </template>
+    </Modal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { formatCurrency, formatCurrencyWithoutSymbol } from '../models/mockData';
 import { t } from '../i18n';
+import Modal from '../components/common/Modal.vue';
 import { 
   Printer, 
   FileText, 
@@ -222,6 +287,44 @@ const router = useRouter();
 
 const transaction = computed(() => vm.lastTransaction.value);
 const settings = computed(() => vm.settings.value);
+const showReversalModal = ref(false);
+const reversalReason = ref('');
+const isReversing = ref(false);
+
+const canSupervisorReverse = computed(() => {
+  const role = (vm.userRole.value || localStorage.getItem('cashierRole') || '').toUpperCase();
+  return role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'MANAGER';
+});
+
+const openReversalModal = () => {
+  reversalReason.value = '';
+  showReversalModal.value = true;
+};
+
+const confirmReversal = async () => {
+  if (!transaction.value || isReversing.value) return;
+  isReversing.value = true;
+  try {
+    const res = await vm.reverseSaleAsSupervisor(transaction.value.id, reversalReason.value.trim());
+    if (res.success) {
+      if (res.status === 'PENDING_APPROVAL') {
+        vm.lastTransaction.value = {
+          ...transaction.value,
+          hasPendingReversal: true,
+          pendingReversalStage: res.stage || 'MAKER_CHECKER'
+        };
+      } else {
+        vm.lastTransaction.value = {
+          ...transaction.value,
+          status: 'VOID'
+        };
+      }
+      showReversalModal.value = false;
+    }
+  } finally {
+    isReversing.value = false;
+  }
+};
 
 onMounted(() => {
   if (!transaction.value) {
