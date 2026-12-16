@@ -1004,7 +1004,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import type { Supplier } from '../models/types';
 import Modal from '../components/common/Modal.vue';
@@ -1292,7 +1292,7 @@ const getPoStatusClass = (status: string) => {
 };
 
 const fetchOpenShifts = async () => {
-  const branchId = localStorage.getItem('branchId') || vm.activeBranchId.value;
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId');
   if (!branchId) return;
 
   isLoadingOpenShifts.value = true;
@@ -1331,7 +1331,7 @@ const fetchSupplierPaymentHistory = async (supplierId: string, page: number = 0)
 };
 
 const fetchSupplierPurchases = async (supplierId: string) => {
-  const branchId = localStorage.getItem('branchId') || vm.activeBranchId.value;
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId');
   if (!branchId) return;
 
   isLoadingPurchases.value = true;
@@ -1551,7 +1551,7 @@ const handlePaySupplier = async () => {
     }
   }
 
-  const branchId = localStorage.getItem('branchId') || vm.activeBranchId.value || undefined;
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId') || undefined;
 
   isSubmittingPayment.value = true;
   try {
@@ -1601,4 +1601,18 @@ const handlePaySupplier = async () => {
     isSubmittingPayment.value = false;
   }
 };
+
+watch(() => vm.activeBranchId.value, (newBranchId, oldBranchId) => {
+  if (newBranchId !== oldBranchId) {
+    paymentHistory.value = [];
+    supplierPurchases.value = [];
+    openShifts.value = [];
+    selectedTargetShiftId.value = '';
+    vm.fetchSuppliers();
+    if (selectedSupplierForHistory.value) {
+      fetchSupplierPaymentHistory(selectedSupplierForHistory.value.id, 0);
+      fetchSupplierPurchases(selectedSupplierForHistory.value.id);
+    }
+  }
+});
 </script>

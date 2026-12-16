@@ -510,7 +510,31 @@ const searchResults = computed(() => {
   if (!productSearch.value.trim()) return [];
   const q = productSearch.value.toLowerCase().trim();
   const existingIds = new Set(items.value.map(it => it.productId));
-  return props.allProducts
+
+  // Build lookup of known products (from active branch catalog + source location stock)
+  const productById = new Map<string, Product>();
+  for (const p of props.allProducts) {
+    productById.set(p.id, p);
+  }
+  for (const s of Object.values(sourceStockMap.value)) {
+    if (!productById.has(s.productId)) {
+      productById.set(s.productId, {
+        id: s.productId,
+        name: s.productName,
+        barcode: s.barcode || '',
+        sku: s.sku || undefined,
+        price: 0,
+        cost: Number(s.costPrice) || 0,
+        stock: Number(s.availableQuantity) || 0,
+        category: '',
+        minStock: 0,
+        status: Number(s.availableQuantity) > 0 ? 'In Stock' : 'Out of Stock',
+        supplier: ''
+      });
+    }
+  }
+
+  return Array.from(productById.values())
     .filter(p => !existingIds.has(p.id))
     .filter(p => 
       p.name.toLowerCase().includes(q) ||

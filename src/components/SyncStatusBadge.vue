@@ -25,9 +25,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { t } from '../i18n';
+import { useAppViewModel } from '../viewmodels/useAppViewModel';
 
+const vm = useAppViewModel();
 const isElectronApp = ref(typeof window !== 'undefined' && (window as any).ipcRenderer !== undefined);
 
 interface SyncState {
@@ -74,9 +76,27 @@ const statusText = computed(() => {
   return t('sync.synced');
 });
 
+function getActiveBranchId(): string | undefined {
+  const b = vm.activeBranchId.value || localStorage.getItem('branchId');
+  return b && b !== 'null' && b !== 'undefined' && b.trim() !== '' ? b.trim() : undefined;
+}
+
 function onStatusUpdate(_: any, data: SyncState) {
   if (data) {
     syncState.value = { ...syncState.value, ...data };
+  }
+}
+
+async function refreshSyncStatus() {
+  if (!isElectronApp.value) return;
+  try {
+    const branchId = getActiveBranchId();
+    const res = await (window as any).ipcRenderer.invoke('sync:get-status', { branchId });
+    if (res) {
+      syncState.value = { ...syncState.value, ...res };
+    }
+  } catch (err) {
+    console.error('Failed to get sync status:', err);
   }
 }
 
@@ -84,8 +104,9 @@ async function triggerSync() {
   if (isElectronApp.value) {
     try {
       syncState.value.isSyncing = true;
-      await (window as any).ipcRenderer.invoke('sync:trigger-now');
-      const updated = await (window as any).ipcRenderer.invoke('sync:get-status');
+      const branchId = getActiveBranchId();
+      await (window as any).ipcRenderer.invoke('sync:trigger-now', { branchId });
+      const updated = await (window as any).ipcRenderer.invoke('sync:get-status', { branchId });
       if (updated) {
         syncState.value = { ...syncState.value, ...updated, isSyncing: false };
       }
@@ -97,20 +118,14 @@ async function triggerSync() {
   }
 }
 
+watch(() => vm.activeBranchId.value, () => {
+  refreshSyncStatus();
+});
+
 onMounted(async () => {
   if (isElectronApp.value) {
     (window as any).ipcRenderer.on('sync:status-changed', onStatusUpdate);
-    try {
-      const initial = await (window as any).ipcRenderer.invoke('sync:get-status');
-      if (initial) {
-        syncState.value = {
-          ...syncState.value,
-          ...initial
-        };
-      }
-    } catch (err) {
-      console.error('Failed to get initial sync status:', err);
-    }
+    await refreshSyncStatus();
   }
 });
 

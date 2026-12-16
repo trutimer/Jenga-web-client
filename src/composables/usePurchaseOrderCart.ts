@@ -2,12 +2,18 @@ import { ref, computed, watch } from 'vue';
 import type { Product, PurchaseOrderCartItem } from '../models/types';
 import { showToast } from '../services/toastService';
 
-const STORAGE_KEY = 'dukapro_po_cart';
+const STORAGE_KEY_PREFIX = 'dukapro_po_cart';
 
-// Load initial state from localStorage
-const loadSavedCart = (): PurchaseOrderCartItem[] => {
+const getStorageKey = (branchId?: string | null): string => {
+  const effective = (branchId ?? localStorage.getItem('branchId') ?? '').trim();
+  const safe = effective && effective !== 'null' && effective !== 'undefined' ? effective : 'default';
+  return `${STORAGE_KEY_PREFIX}_${safe}`;
+};
+
+// Load state for a specific branch from localStorage
+const loadSavedCart = (branchId?: string | null): PurchaseOrderCartItem[] => {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getStorageKey(branchId));
     if (raw) {
       return JSON.parse(raw);
     }
@@ -17,16 +23,24 @@ const loadSavedCart = (): PurchaseOrderCartItem[] => {
   return [];
 };
 
-// Global reactive cart state
-const cartItems = ref<PurchaseOrderCartItem[]>(loadSavedCart());
+const activeCartBranchId = ref<string>(localStorage.getItem('branchId') || 'default');
+// Global reactive cart state (scoped per branchId)
+const cartItems = ref<PurchaseOrderCartItem[]>(loadSavedCart(activeCartBranchId.value));
 const showEmptyCartModal = ref(false);
 
-// Watch for changes and persist
+const syncCartToBranch = (branchId?: string | null) => {
+  const normalized = (branchId ?? localStorage.getItem('branchId') ?? '').trim() || 'default';
+  if (normalized === activeCartBranchId.value) return;
+  activeCartBranchId.value = normalized;
+  cartItems.value = loadSavedCart(normalized);
+};
+
+// Watch for changes and persist under the active branch key
 watch(
   cartItems,
   (newItems) => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(newItems));
+      localStorage.setItem(getStorageKey(activeCartBranchId.value), JSON.stringify(newItems));
     } catch (e) {
       console.error('Failed to persist PO cart:', e);
     }
@@ -180,6 +194,7 @@ export function usePurchaseOrderCart() {
     updateNotes,
     clearCart,
     isInCart,
-    getItemQuantity
+    getItemQuantity,
+    syncCartToBranch
   };
 }

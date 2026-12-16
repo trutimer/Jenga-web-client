@@ -153,6 +153,7 @@ import {
 
 const props = defineProps<{
   isOpen: boolean;
+  storeId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -199,7 +200,7 @@ const handleSubmit = async () => {
   errorMessage.value = '';
 
   try {
-    const storeId = localStorage.getItem('storeId');
+    const storeId = props.storeId || localStorage.getItem('storeId');
     const payload: Record<string, any> = {
       name: formData.name.trim(),
       status: 'ACTIVE'

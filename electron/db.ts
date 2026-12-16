@@ -67,12 +67,13 @@ function initTables(db: Database.Database) {
     );
 
     CREATE TABLE IF NOT EXISTS branch_customers (
-      id TEXT PRIMARY KEY,
+      id TEXT NOT NULL,
       branch_id TEXT NOT NULL,
       display_name TEXT NOT NULL,
       phone TEXT,
       raw_json TEXT NOT NULL,
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (id, branch_id)
     );
 
     CREATE INDEX IF NOT EXISTS idx_customers_branch ON branch_customers(branch_id);
@@ -173,7 +174,29 @@ function initTables(db: Database.Database) {
   } catch (_) {}
 
   try {
-    // One-time cleanup of legacy polluted branch_products entries (from older generic /products interceptor)
+    const custCols = db.prepare(`PRAGMA table_info(branch_customers)`).all() as Array<{ name: string; pk: number }>
+    const custPkCols = custCols.filter(c => c.pk > 0)
+    if (custPkCols.length === 1 && custPkCols[0]?.name === 'id') {
+      db.exec(`
+        ALTER TABLE branch_customers RENAME TO branch_customers_legacy;
+        CREATE TABLE branch_customers (
+          id TEXT NOT NULL,
+          branch_id TEXT NOT NULL,
+          display_name TEXT NOT NULL,
+          phone TEXT,
+          raw_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (id, branch_id)
+        );
+        INSERT OR IGNORE INTO branch_customers (id, branch_id, display_name, phone, raw_json, updated_at)
+        SELECT id, branch_id, display_name, phone, raw_json, updated_at FROM branch_customers_legacy;
+        DROP TABLE branch_customers_legacy;
+        CREATE INDEX IF NOT EXISTS idx_customers_branch ON branch_customers(branch_id);
+      `)
+    }
+  } catch (_) {}
+
+  try {
     const schemaRow = db.prepare(`SELECT cache_value FROM cache_metadata WHERE cache_key = 'products_cache_schema_v2'`).get() as { cache_value: string } | undefined
     if (!schemaRow) {
       db.exec(`
@@ -525,18 +548,9 @@ export function getActiveShift(branchId?: string | null, cashierId?: string | nu
   if (branchId && cashierId) {
     row = db.prepare(`
       SELECT raw_json FROM active_shifts
-      WHERE (branch_id = ? OR branch_id = '') AND cashier_id = ? AND status = 'OPEN'
+      WHERE branch_id = ? AND cashier_id = ? AND status = 'OPEN'
       ORDER BY opened_at DESC LIMIT 1
     `).get(branchId, cashierId) as { raw_json: string } | undefined
-
-    if (!row) {
-      // Fallback: search by cashierId alone if branchId does not match exactly
-      row = db.prepare(`
-        SELECT raw_json FROM active_shifts
-        WHERE cashier_id = ? AND status = 'OPEN'
-        ORDER BY opened_at DESC LIMIT 1
-      `).get(cashierId) as { raw_json: string } | undefined
-    }
   } else if (cashierId) {
     row = db.prepare(`
       SELECT raw_json FROM active_shifts

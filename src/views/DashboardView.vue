@@ -2596,7 +2596,7 @@ const periods = [
 
 const currency = computed(() => vm.settings.value.currency || 'TZS');
 const branchDisplayName = computed(() => {
-  return localStorage.getItem('branchName') || 'Store Branch';
+  return vm.activeBranchName.value || localStorage.getItem('branchName') || 'Store Branch';
 });
 
 const setPeriod = (period: string) => {
@@ -2763,6 +2763,8 @@ onMounted(() => {
 });
 
 watch(() => vm.activeBranchId.value, () => {
+  cashflowData.value = null;
+  customersList.value = [];
   fetchData();
   fetchCustomersForDropdown();
   vm.fetchSuppliers();

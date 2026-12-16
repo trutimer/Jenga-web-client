@@ -22,12 +22,14 @@ export interface ApiOptions extends RequestInit {
   requireOnline?: boolean;
 }
 
-// Sync Base URL configuration to Electron Main Process background sync worker
+// Sync Base URL & context configuration to Electron Main Process background sync worker
 if (isElectron()) {
   try {
     const rawToken = localStorage.getItem('accessToken') || '';
     const token = !isJwtExpired(rawToken) ? rawToken : '';
-    (window as any).ipcRenderer.invoke('sync:set-config', { apiBaseUrl: BASE_URL, token });
+    const branchId = localStorage.getItem('branchId') || '';
+    const storeId = localStorage.getItem('storeId') || '';
+    (window as any).ipcRenderer.invoke('sync:set-config', { apiBaseUrl: BASE_URL, token, branchId, storeId });
   } catch (err) {
     console.error('Failed to configure sync worker:', err);
   }
@@ -81,8 +83,9 @@ export async function apiRequest<T = any>(
       headers.set('X-Branch-Id', branchId);
       headers.set('X-Store-Branch-Id', branchId);
       if (!finalEndpoint.includes('storeBranchId=') && !finalEndpoint.includes('branchId=')) {
-        // Exclude store-wide list endpoints
-        if (!finalEndpoint.endsWith('/branches') && !finalEndpoint.startsWith('/api/devices')) {
+        // Exclude store-wide list endpoints (strip query string before checking path suffix)
+        const endpointPath = finalEndpoint.split('?')[0] || '';
+        if (!endpointPath.endsWith('/branches') && !endpointPath.startsWith('/api/devices')) {
           const separator = finalEndpoint.includes('?') ? '&' : '?';
           finalEndpoint += `${separator}storeBranchId=${encodeURIComponent(branchId)}&branchId=${encodeURIComponent(branchId)}`;
         }
@@ -389,8 +392,8 @@ async function handleOfflineFallback<T>(
   // =========================================================================
   // For all subsequent offline operations (sales, catalog, shifts), branchId IS required
   // =========================================================================
-  const activeBranchId = branchId || localStorage.getItem('branchId') || localStorage.getItem('storeId');
-  if (!activeBranchId) {
+  const activeBranchId = branchId || localStorage.getItem('branchId');
+  if (!activeBranchId || activeBranchId === 'null' || activeBranchId === 'undefined') {
     throw new Error('No active store branch ID selected for offline operation');
   }
 

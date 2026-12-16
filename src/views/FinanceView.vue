@@ -2215,6 +2215,14 @@ const formatCategoryName = (cat?: AccountCategory | string) => {
   return String(cat).replace(/_/g, ' ');
 };
 
+watch(() => vm.activeBranchId.value, async (newBranchId, oldBranchId) => {
+  if (newBranchId !== oldBranchId) {
+    await loadCurrentPeriod();
+    await loadAccounts();
+    await loadStatements();
+  }
+});
+
 // Lifecycle initialization
 onMounted(async () => {
   await loadCurrentPeriod();

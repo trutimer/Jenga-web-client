@@ -206,6 +206,7 @@ import {
 } from 'lucide-vue-next';
 import type { 
   InventoryLocation, 
+  LocationStock,
   Product, 
   InternalConsumptionResponse 
 } from '../../models/types';
@@ -232,6 +233,7 @@ const notes = ref('');
 const isSubmitting = ref(false);
 const errorMessage = ref<string | null>(null);
 const selectedStockAvailable = ref<number>(0);
+const locationStockMap = ref<Record<string, LocationStock>>({});
 
 const reasonOptions = [
   { key: 'kitchen', label: '🍳 Kitchen Recipe Prep' },
@@ -253,10 +255,51 @@ watch(() => props.isOpen, (open) => {
   }
 }, { immediate: true });
 
+watch(locationId, async (newLocId) => {
+  selectedProduct.value = null;
+  selectedStockAvailable.value = 0;
+  if (!newLocId) {
+    locationStockMap.value = {};
+    return;
+  }
+  try {
+    const stock = await warehouseService.getLocationStock(newLocId);
+    const map: Record<string, LocationStock> = {};
+    stock.forEach(s => {
+      map[s.productId] = s;
+    });
+    locationStockMap.value = map;
+  } catch (err) {
+    console.error('Failed to load location stock:', err);
+    locationStockMap.value = {};
+  }
+}, { immediate: true });
+
 const searchResults = computed(() => {
   if (!productSearch.value.trim()) return [];
   const q = productSearch.value.toLowerCase().trim();
-  return props.allProducts
+  const productById = new Map<string, Product>();
+  for (const p of props.allProducts) {
+    productById.set(p.id, p);
+  }
+  for (const s of Object.values(locationStockMap.value)) {
+    if (!productById.has(s.productId)) {
+      productById.set(s.productId, {
+        id: s.productId,
+        name: s.productName,
+        barcode: s.barcode || '',
+        sku: s.sku || undefined,
+        price: 0,
+        cost: Number(s.costPrice) || 0,
+        stock: Number(s.availableQuantity) || 0,
+        category: '',
+        minStock: 0,
+        status: Number(s.availableQuantity) > 0 ? 'In Stock' : 'Out of Stock',
+        supplier: ''
+      });
+    }
+  }
+  return Array.from(productById.values())
     .filter(p => 
       p.name.toLowerCase().includes(q) ||
       (p.barcode && p.barcode.toLowerCase().includes(q)) ||
@@ -268,7 +311,8 @@ const searchResults = computed(() => {
 const selectProduct = (p: Product) => {
   selectedProduct.value = p;
   productSearch.value = p.name;
-  selectedStockAvailable.value = p.stock || 0;
+  const stockItem = locationStockMap.value[p.id];
+  selectedStockAvailable.value = stockItem ? (Number(stockItem.availableQuantity) || 0) : (p.stock || 0);
 };
 
 const handleSubmit = async () => {

@@ -522,13 +522,14 @@ const {
   incrementQuantity, 
   decrementQuantity, 
   removeFromCart, 
-  clearCart 
+  clearCart,
+  syncCartToBranch
 } = poCart;
 
 const currency = computed(() => vm.settings.value?.currency || 'TZS');
 const suppliers = computed(() => vm.suppliers.value || []);
 const currentBranchName = computed(() => {
-  return localStorage.getItem('branchName') || 'Main Store Branch';
+  return vm.activeBranchName.value || localStorage.getItem('branchName') || 'Main Store Branch';
 });
 
 // Role & Permission Checks
@@ -663,7 +664,7 @@ const formatLocationOption = (loc: any) => {
 };
 
 const currentBranchLocations = computed(() => {
-  const branchId = localStorage.getItem('branchId') || (vm.activeBranchId.value ?? '');
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId') || '';
   return locations.value.filter(l => {
     if (!isLocActive(l)) return false;
     const type = (l.locationType || '').toUpperCase();
@@ -672,7 +673,7 @@ const currentBranchLocations = computed(() => {
 });
 
 const warehouseLocations = computed(() => {
-  const branchId = localStorage.getItem('branchId') || (vm.activeBranchId.value ?? '');
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId') || '';
   return locations.value.filter(l => {
     if (!isLocActive(l)) return false;
     const type = (l.locationType || '').toUpperCase();
@@ -692,21 +693,18 @@ const availableReceivingLocations = computed(() => {
 });
 
 const fetchLocations = async () => {
-  const storeId = localStorage.getItem('storeId') || undefined;
-  const branchId = localStorage.getItem('branchId') || (vm.activeBranchId.value ?? '');
+  const storeId = vm.activeStoreId.value || localStorage.getItem('storeId') || undefined;
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId') || '';
   isLoadingLocations.value = true;
   try {
     const list = await warehouseService.getLocations(storeId);
     locations.value = Array.isArray(list) ? list.filter(isLocActive) : [];
-    if (locations.value.length > 0) {
-      const branchDefault = locations.value.find(l => 
-        l.locationType === 'BRANCH_DEFAULT' && l.storeBranchId === branchId
-      );
-      const anyDefault = locations.value.find(l => l.locationType === 'BRANCH_DEFAULT');
-      const warehouse = locations.value.find(l => (l.locationType || '').toUpperCase() === 'WAREHOUSE');
-      const fallback = availableReceivingLocations.value[0] || locations.value[0];
-      if (!selectedDestinationLocationId.value || !locations.value.some(l => l.id === selectedDestinationLocationId.value)) {
-        selectedDestinationLocationId.value = branchDefault?.id || anyDefault?.id || warehouse?.id || fallback?.id || '';
+    const allowedLocs = availableReceivingLocations.value;
+    if (allowedLocs.length > 0) {
+      const branchDefault = currentBranchLocations.value.find(l => l.locationType === 'BRANCH_DEFAULT');
+      const fallback = branchDefault || allowedLocs[0];
+      if (!selectedDestinationLocationId.value || !allowedLocs.some(l => l.id === selectedDestinationLocationId.value)) {
+        selectedDestinationLocationId.value = fallback?.id || '';
       }
     } else {
       selectedDestinationLocationId.value = '';
@@ -723,7 +721,7 @@ const todayDateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padS
 const expectedDeliveryDate = ref<string>(todayDateStr);
 
 const fetchOpenShifts = async () => {
-  const branchId = localStorage.getItem('branchId') || (vm.activeBranchId.value ?? '');
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId') || '';
   if (!branchId) return;
 
   isLoadingOpenShifts.value = true;
@@ -763,7 +761,11 @@ const fetchOpenShifts = async () => {
   }
 };
 
-watch(() => vm.activeBranchId.value, () => {
+watch(() => vm.activeBranchId.value, (newBranchId) => {
+  syncCartToBranch(newBranchId);
+  selectedDestinationLocationId.value = '';
+  selectedShiftId.value = '';
+  openShifts.value = [];
   fetchOpenShifts();
   fetchLocations();
 });
@@ -797,7 +799,7 @@ const handleSubmitOrder = async (submitForApproval: boolean) => {
     return;
   }
 
-  const branchId = localStorage.getItem('branchId') || (vm.activeBranchId.value ?? '');
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId') || '';
   if (!branchId) {
     showToast('No active branch selected. Please select a branch first.', 'error');
     return;

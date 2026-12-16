@@ -272,6 +272,7 @@
     <!-- Jenga AI Assistant Drawer -->
     <JengaAiDrawer 
       :is-open="showAiDrawer" 
+      :store-branch-id="vm.activeBranchId.value"
       @close="showAiDrawer = false" 
     />
   </div>
@@ -280,6 +281,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import JengaAiDrawer from '../components/dashboard/JengaAiDrawer.vue';
+import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { 
   HelpCircle, 
   Search, 
@@ -306,6 +308,7 @@ import {
 } from 'lucide-vue-next';
 import { t } from '../i18n';
 
+const vm = useAppViewModel();
 const searchQuery = ref('');
 const activeMainTab = ref<'all' | 'faq' | 'sop'>('all');
 const selectedCategory = ref('all');

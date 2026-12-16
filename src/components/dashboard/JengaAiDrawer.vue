@@ -223,6 +223,7 @@ import {
   Loader2
 } from 'lucide-vue-next';
 import { aiCopilotService, type ChatMessage, type ChatHistoryItem } from '../../services/aiCopilotService';
+import { useAppViewModel } from '../../viewmodels/useAppViewModel';
 
 const props = defineProps<{
   isOpen: boolean;
@@ -233,10 +234,19 @@ const emit = defineEmits<{
   (e: 'close'): void;
 }>();
 
+const vm = useAppViewModel();
+const effectiveBranchId = computed(() => props.storeBranchId ?? vm.activeBranchId.value);
+
 const isFullscreen = ref(false);
 const inputQuery = ref('');
 const isLoading = ref(false);
 const messages = ref<ChatMessage[]>([]);
+
+watch(effectiveBranchId, (newBranchId, oldBranchId) => {
+  if (newBranchId !== oldBranchId) {
+    messages.value = [];
+  }
+});
 const chatScrollContainer = ref<HTMLDivElement | null>(null);
 const inputField = ref<HTMLInputElement | null>(null);
 
@@ -335,7 +345,7 @@ const handleSend = async () => {
   await scrollToBottom();
 
   try {
-    const res = await aiCopilotService.ask(query, props.storeBranchId, history);
+    const res = await aiCopilotService.ask(query, effectiveBranchId.value, history);
     
     // Sanitize any raw backend or third-party error text into friendly, polished plain English
     let cleanAnswer = res.answer || '';

@@ -7,11 +7,21 @@ let isSyncing = false
 let syncTimer: NodeJS.Timeout | null = null
 let healthCheckTimer: NodeJS.Timeout | null = null
 let apiBaseUrl = process.env.VITE_API_URL || (process.env.NODE_ENV === 'production' ? 'https://jenga-api.sintax.tz' : 'http://localhost:9090')
+let activeSyncBranchId: string | undefined = undefined
+let activeSyncStoreId: string | undefined = undefined
 
 export function setApiBaseUrl(url: string) {
   if (url && url.trim() !== '') {
     apiBaseUrl = url.trim().replace(/\/$/, '')
   }
+}
+
+export function setSyncBranchId(branchId?: string | null) {
+  activeSyncBranchId = branchId && branchId !== 'null' && branchId !== 'undefined' && branchId.trim() !== '' ? branchId.trim() : undefined
+}
+
+export function setSyncStoreId(storeId?: string | null) {
+  activeSyncStoreId = storeId && storeId !== 'null' && storeId !== 'undefined' && storeId.trim() !== '' ? storeId.trim() : undefined
 }
 
 let consecutiveFailures = 0
@@ -50,7 +60,7 @@ export function scheduleNextHealthCheck(windowsGetter?: () => BrowserWindow[]) {
     healthCheckTimer = null
   }
 
-  const stats = getOutboxStats()
+  const stats = getOutboxStats(activeSyncBranchId)
   let delayMs = 60000 // Default 60s when idle
 
   if (!isOnline) {
@@ -145,13 +155,22 @@ export async function processSyncQueue(windowsGetter: () => BrowserWindow[]) {
 
         const payloadObj = JSON.parse(item.payload)
         const token = payloadObj._authToken || localStorageLikeToken
+        const storeId = payloadObj._storeId || activeSyncStoreId
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
-          'Idempotency-Key': item.idempotency_key
+          'Idempotency-Key': item.idempotency_key,
+          'X-Client-Platform': 'desktop-electron'
         }
 
         if (token) {
           headers['Authorization'] = `Bearer ${token}`
+        }
+        if (storeId) {
+          headers['X-Store-Id'] = storeId
+        }
+        if (item.branch_id) {
+          headers['X-Branch-Id'] = item.branch_id
+          headers['X-Store-Branch-Id'] = item.branch_id
         }
 
         // Security check: strictly validate outbox endpoint to prevent SSRF and token exfiltration
@@ -168,15 +187,16 @@ export async function processSyncQueue(windowsGetter: () => BrowserWindow[]) {
           continue
         }
 
-        // Add storeBranchId parameter to URL if required
+        // Add storeBranchId & branchId parameters to URL if required
         let targetUrl = `${apiBaseUrl}${sanitizedEndpoint}`
-        if (item.branch_id && !targetUrl.includes('storeBranchId=')) {
+        if (item.branch_id && !targetUrl.includes('storeBranchId=') && !targetUrl.includes('branchId=')) {
           const sep = targetUrl.includes('?') ? '&' : '?'
-          targetUrl += `${sep}storeBranchId=${encodeURIComponent(item.branch_id)}`
+          targetUrl += `${sep}storeBranchId=${encodeURIComponent(item.branch_id)}&branchId=${encodeURIComponent(item.branch_id)}`
         }
 
         // Remove internal helper fields from payload before pushing
         delete payloadObj._authToken
+        delete payloadObj._storeId
 
         const res = await fetch(targetUrl, {
           method: item.method || 'POST',
@@ -244,7 +264,8 @@ export function getIsSyncing(): boolean {
 }
 
 export function broadcastSyncStatus(windows: BrowserWindow[], branchId?: string) {
-  const stats = getOutboxStats(branchId)
+  const effectiveBranchId = branchId !== undefined ? branchId : activeSyncBranchId
+  const stats = getOutboxStats(effectiveBranchId)
   const statusPayload = {
     isOnline,
     isSyncing,

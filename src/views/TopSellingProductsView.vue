@@ -342,7 +342,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { formatCurrency } from '../models/mockData';
@@ -388,7 +388,7 @@ const currency = computed(() => vm.settings.value.currency);
 const fetchTopSelling = async () => {
   isLoading.value = true;
   try {
-    const branchId = localStorage.getItem('branchId');
+    const branchId = vm.activeBranchId.value || localStorage.getItem('branchId');
     let url = `/api/products/top-selling?page=0&size=10`;
     if (branchId && branchId !== 'null' && branchId !== 'undefined') {
       url += `&storeBranchId=${encodeURIComponent(branchId)}`;
@@ -530,6 +530,13 @@ const exportCsv = () => {
   document.body.removeChild(link);
   showToast('Exported CSV successfully', 'success');
 };
+
+watch(() => vm.activeBranchId.value, (newBranchId, oldBranchId) => {
+  if (newBranchId !== oldBranchId) {
+    topSellingProducts.value = [];
+    fetchTopSelling();
+  }
+});
 
 onMounted(() => {
   fetchTopSelling();

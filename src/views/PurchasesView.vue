@@ -1691,7 +1691,7 @@ const summaryReturnedQty = computed(() => {
 
 // Fetch Purchases from backend
 const fetchPurchases = async () => {
-  const branchId = localStorage.getItem('branchId');
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId');
   if (!branchId || branchId === 'null' || branchId === 'undefined') return;
 
   isLoading.value = true;
@@ -2029,7 +2029,7 @@ const paginatedPurchaseOrders = computed(() => {
 
 const fetchPurchaseOrders = async () => {
   if (!canViewPo.value && !canCreatePo.value) return;
-  const branchId = localStorage.getItem('branchId');
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId');
   if (!branchId) return;
 
   isLoadingOrders.value = true;
@@ -2105,6 +2105,18 @@ const formatPoStatusLabel = (status: PurchaseOrderStatus) => {
     default: return status;
   }
 };
+
+watch(() => vm.activeBranchId.value, (newBranchId, oldBranchId) => {
+  if (newBranchId !== oldBranchId) {
+    purchases.value = [];
+    purchaseOrders.value = [];
+    fetchPurchases();
+    fetchSuppliers();
+    if (canViewPo.value || canCreatePo.value) {
+      fetchPurchaseOrders();
+    }
+  }
+});
 
 onMounted(() => {
   fetchPurchases();

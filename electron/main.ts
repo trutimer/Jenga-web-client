@@ -13,7 +13,7 @@ if (typeof globalThis.require === 'undefined') {
 }
 
 import * as db from './db'
-import { startSyncEngine, setApiBaseUrl, processSyncQueue, broadcastSyncStatus, setSyncAuthToken, checkHealth, getApiBaseUrl, getIsOnline, getIsSyncing } from './syncEngine'
+import { startSyncEngine, setApiBaseUrl, processSyncQueue, broadcastSyncStatus, setSyncAuthToken, setSyncBranchId, setSyncStoreId, checkHealth, getApiBaseUrl, getIsOnline, getIsSyncing } from './syncEngine'
 import { initUpdateManager, getUpdateStatus, restartAndInstall, broadcastStatus as broadcastUpdateStatus, checkForUpdates } from './updateManager'
 
 
@@ -226,7 +226,9 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle('sync:get-status', (_, { branchId } = {}) => {
-    const stats = db.getOutboxStats(branchId)
+    const effectiveBranchId = branchId || undefined
+    if (effectiveBranchId) setSyncBranchId(effectiveBranchId)
+    const stats = db.getOutboxStats(effectiveBranchId)
     return {
       isOnline: getIsOnline(),
       isSyncing: getIsSyncing(),
@@ -235,10 +237,12 @@ app.whenReady().then(() => {
     }
   })
 
-  ipcMain.handle('sync:trigger-now', () => {
-    db.reconcileAndCleanOutbox()
+  ipcMain.handle('sync:trigger-now', (_, { branchId } = {}) => {
+    const effectiveBranchId = branchId || undefined
+    if (effectiveBranchId) setSyncBranchId(effectiveBranchId)
+    db.reconcileAndCleanOutbox(effectiveBranchId)
     if (win) {
-      broadcastSyncStatus([win])
+      broadcastSyncStatus([win], effectiveBranchId)
       processSyncQueue(() => (win ? [win] : []))
     }
     return { success: true }
@@ -250,9 +254,12 @@ app.whenReady().then(() => {
     return result
   })
 
-  ipcMain.handle('sync:set-config', (_, { apiBaseUrl, token }) => {
+  ipcMain.handle('sync:set-config', (_, { apiBaseUrl, token, branchId, storeId }) => {
     if (apiBaseUrl) setApiBaseUrl(apiBaseUrl)
     if (token !== undefined) setSyncAuthToken(token)
+    if (branchId !== undefined) setSyncBranchId(branchId)
+    if (storeId !== undefined) setSyncStoreId(storeId)
+    if (win && branchId !== undefined) broadcastSyncStatus([win], branchId || undefined)
     return { success: true }
   })
 

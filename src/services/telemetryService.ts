@@ -48,11 +48,20 @@ export async function flushTelemetryQueue(): Promise<void> {
 
   try {
     const token = localStorage.getItem('accessToken');
+    const storeId = localStorage.getItem('storeId');
+    const branchId = localStorage.getItem('branchId');
     const headers: Record<string, string> = {
       'Content-Type': 'application/json'
     };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
+    }
+    if (storeId && storeId !== 'null' && storeId !== 'undefined') {
+      headers['X-Store-Id'] = storeId;
+    }
+    if (branchId && branchId !== 'null' && branchId !== 'undefined') {
+      headers['X-Branch-Id'] = branchId;
+      headers['X-Store-Branch-Id'] = branchId;
     }
 
     const payload = JSON.stringify({ events: toSend });

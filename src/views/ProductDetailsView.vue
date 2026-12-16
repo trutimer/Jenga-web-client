@@ -1712,7 +1712,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { formatCurrency, formatCurrencyWithoutSymbol } from '../models/mockData';
@@ -1856,7 +1856,7 @@ const branchPriceForm = ref({
 });
 
 const branchPricingRows = ref<BranchPriceRow[]>([]);
-const currentBranchId = computed(() => localStorage.getItem('branchId') || '');
+const currentBranchId = computed(() => vm.activeBranchId.value || localStorage.getItem('branchId') || '');
 
 const modalPreviewDiscountAmount = computed(() => {
   if (!product.value) return 0;
@@ -2086,7 +2086,11 @@ const collectionMetrics = computed(() => {
 
 // Filtered Stock Movements
 const filteredStockMovements = computed(() => {
+  const activeBranchId = currentBranchId.value;
   let list = stockMovements.value;
+  if (activeBranchId) {
+    list = list.filter(sm => !sm.branchId || sm.branchId === activeBranchId);
+  }
   if (selectedMovementType.value !== 'ALL') {
     list = list.filter(sm => (sm.type || '').toUpperCase() === selectedMovementType.value);
   }
@@ -2119,7 +2123,8 @@ const fetchData = async () => {
   isLoading.value = true;
 
   try {
-    const branchId = localStorage.getItem('branchId');
+    const branchId = vm.activeBranchId.value || localStorage.getItem('branchId');
+    const branchQuery = branchId ? `?storeBranchId=${encodeURIComponent(branchId)}` : '';
 
     // 1. Fetch / Find Product
     let foundProd: Product | null = null;
@@ -2128,7 +2133,7 @@ const fetchData = async () => {
     }
 
     try {
-      const prodApiData = await api.get<any>(`/api/products/${id}${branchId ? `?storeBranchId=${encodeURIComponent(branchId)}` : ''}`);
+      const prodApiData = await api.get<any>(`/api/products/${id}${branchQuery}`);
       if (prodApiData && prodApiData.id) {
         foundProd = {
           id: prodApiData.id,
@@ -2176,17 +2181,19 @@ const fetchData = async () => {
 
     loadBranchPricingData();
 
-    // 2. Concurrently fetch dedicated product-level APIs (high performance, no filtering on frontend)
+    // 2. Concurrently fetch dedicated product-level APIs (high performance, branch-scoped)
     const [summaryRes, movementsRes, salesRes, purchasesRes] = await Promise.allSettled([
-      api.get<ProductSummary>(`/api/products/${id}/summary`),
-      api.get<StockMovement[]>(`/api/products/${id}/stock-movements`),
-      api.get<any[]>(`/api/products/${id}/sales`),
-      api.get<any[]>(`/api/products/${id}/purchases`)
+      api.get<ProductSummary>(`/api/products/${id}/summary${branchQuery}`),
+      api.get<StockMovement[]>(`/api/products/${id}/stock-movements${branchQuery}`),
+      api.get<any[]>(`/api/products/${id}/sales${branchQuery}`),
+      api.get<any[]>(`/api/products/${id}/purchases${branchQuery}`)
     ]);
 
     // Summary aggregate
     if (summaryRes.status === 'fulfilled' && summaryRes.value) {
       productSummary.value = summaryRes.value;
+    } else {
+      productSummary.value = null;
     }
 
     // Product-specific stock movements
@@ -2534,7 +2541,9 @@ const handleSaveEdit = async () => {
     try {
       await loadBranchPricingData();
       if (p.id) {
-        const s = await api.get<ProductSummary>(`/api/products/${p.id}/summary`);
+        const bId = vm.activeBranchId.value || localStorage.getItem('branchId');
+        const bQuery = bId ? `?storeBranchId=${encodeURIComponent(bId)}` : '';
+        const s = await api.get<ProductSummary>(`/api/products/${p.id}/summary${bQuery}`);
         if (s) productSummary.value = s;
       }
     } catch (_) {}
@@ -2786,6 +2795,13 @@ const getMovementTypeIcon = (type?: string) => {
   if (t === 'RETURN') return RotateCcw;
   return Layers;
 };
+
+watch(() => vm.activeBranchId.value, (newBranchId, oldBranchId) => {
+  if (newBranchId !== oldBranchId) {
+    movementPage.value = 1;
+    fetchData();
+  }
+});
 
 onMounted(() => {
   vm.fetchCurrentUserPermissions().catch(() => {});

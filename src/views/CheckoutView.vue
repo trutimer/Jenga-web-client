@@ -994,7 +994,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { useUserViewModel } from '../viewmodels/useUserViewModel';
 import { makerCheckerService } from '../services/makerCheckerService';
@@ -1599,8 +1599,8 @@ const handleParkForRemoteApproval = async () => {
 };
 
 const loadSupervisorData = async (force: boolean = false) => {
-  const storeId = localStorage.getItem('storeId');
-  const branchId = localStorage.getItem('branchId');
+  const storeId = vm.activeStoreId.value || localStorage.getItem('storeId');
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId');
   const currentUid = localStorage.getItem('userId') || localStorage.getItem('cashierId') || '';
   const storageKey = branchId ? `dukapro_checkout_meta_${branchId}` : (storeId ? `dukapro_checkout_meta_${storeId}` : '');
   const sessionKey = storageKey ? `dukapro_checkout_meta_synced_${currentUid}_${storageKey}` : '';
@@ -1846,5 +1846,22 @@ const filteredProducts = computed(() => {
     if (!aHasNoBarcode && bHasNoBarcode) return 1;
     return 0;
   });
+});
+
+watch(() => vm.activeBranchId.value, (newBranchId, oldBranchId) => {
+  if (newBranchId !== oldBranchId) {
+    cart.value = [];
+    cartDiscountType.value = 'NONE';
+    cartDiscountValue.value = 0;
+    cartDiscountReason.value = '';
+    selectedCustomer.value = null;
+    availableCustomers.value = [];
+    supervisors.value = [];
+    selectedSupervisorId.value = '';
+    maxCashierDiscountPercent.value = 5;
+    customCashInput.value = '';
+    vm.fetchProducts();
+    loadSupervisorData();
+  }
 });
 </script>

@@ -350,6 +350,7 @@
     <!-- Add New Branch Modal -->
     <CreateBranchModal
       :isOpen="showCreateBranchModal"
+      :storeId="selectedStoreId"
       @close="showCreateBranchModal = false"
       @created="handleBranchCreated"
     />

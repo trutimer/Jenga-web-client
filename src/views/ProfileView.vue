@@ -633,7 +633,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import QRCode from 'qrcode';
 import { api } from '../services/api';
@@ -1047,6 +1047,12 @@ const updatePassword = async () => {
     isUpdatingPassword.value = false;
   }
 };
+
+watch(() => activeBranchId.value, (newBranchId, oldBranchId) => {
+  if (newBranchId && newBranchId !== oldBranchId) {
+    fetchUserProfile();
+  }
+});
 
 onMounted(() => {
   fetchUserProfile();

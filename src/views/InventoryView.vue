@@ -1526,12 +1526,12 @@ const availableLocations = ref<InventoryLocation[]>([]);
 const selectedLocationFilter = ref('');
 
 const isCurrentBranchLocation = (loc: InventoryLocation): boolean => {
-  const currentBranchId = localStorage.getItem('branchId') || vm.activeBranchId.value;
+  const currentBranchId = vm.activeBranchId.value || localStorage.getItem('branchId');
   return !!currentBranchId && loc.storeBranchId === currentBranchId;
 };
 
 const resolveActiveBranchLocation = (locs: InventoryLocation[]): InventoryLocation | undefined => {
-  const currentBranchId = localStorage.getItem('branchId') || vm.activeBranchId.value;
+  const currentBranchId = vm.activeBranchId.value || localStorage.getItem('branchId');
   if (!currentBranchId) return locs[0];
   const branchDefault = locs.find(l => l.storeBranchId === currentBranchId && l.locationType === 'BRANCH_DEFAULT');
   if (branchDefault) return branchDefault;
@@ -1541,7 +1541,7 @@ const resolveActiveBranchLocation = (locs: InventoryLocation[]): InventoryLocati
 };
 
 const sortedLocations = computed(() => {
-  const currentBranchId = localStorage.getItem('branchId') || vm.activeBranchId.value;
+  const currentBranchId = vm.activeBranchId.value || localStorage.getItem('branchId');
   return [...availableLocations.value].sort((a, b) => {
     const aIsCurrent = a.storeBranchId === currentBranchId;
     const bIsCurrent = b.storeBranchId === currentBranchId;
@@ -1563,6 +1563,11 @@ const handleLocationFilterChange = async () => {
 };
 
 watch(() => vm.activeBranchId.value, async () => {
+  hasFetchedInactive.value = false;
+  inactiveProducts.value = [];
+  if (showInactive.value) {
+    fetchInactiveProducts(true);
+  }
   if (availableLocations.value.length > 0) {
     const defaultBranchLoc = resolveActiveBranchLocation(availableLocations.value);
     if (defaultBranchLoc) {
@@ -1667,7 +1672,7 @@ const mapApiProduct = (p: any): Product => {
 
 const fetchInactiveProducts = async (force: boolean = false) => {
   if (hasFetchedInactive.value && !force) return;
-  const branchId = localStorage.getItem('branchId');
+  const branchId = vm.activeBranchId.value || localStorage.getItem('branchId');
   if (!branchId || branchId === 'null' || branchId === 'undefined') return;
 
   isFetchingInactive.value = true;
@@ -2034,7 +2039,7 @@ const handleAddProduct = async () => {
 
   isAddingProduct.value = true;
   try {
-    const branchId = localStorage.getItem('branchId');
+    const branchId = vm.activeBranchId.value || localStorage.getItem('branchId');
     if (!branchId) {
       showToast('Error: Store branch ID is missing. Please log in again.', 'error');
       return;

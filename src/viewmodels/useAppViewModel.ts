@@ -26,6 +26,7 @@ import { websocketService } from '../services/websocketService';
 import { clearAuthStorage, deregisterCurrentDevice } from '../services/deviceService';
 import { startDeviceLockoutListener, stopDeviceLockoutListener } from '../services/deviceLockoutListener';
 import { isJwtExpired, registerSessionExpireCallback, parseJwtPayload } from '../services/authSession';
+import { usePurchaseOrderCart } from '../composables/usePurchaseOrderCart';
 import router from '../router';
 
 const formatDateForInput = (dateStr?: string | null): string => {
@@ -136,7 +137,7 @@ const products = ref<Product[]>(INITIAL_PRODUCTS);
 const isFetchingProducts = ref(false);
 const productsLastSyncedAt = ref<number | null>(null);
 const loadedProductsCacheKey = ref<string | null>(null);
-let inFlightProductsPromise: Promise<boolean> | null = null;
+const inFlightProductsPromises = new Map<string, Promise<boolean>>();
 const isFetchingSales = ref(false);
 const isFetchingSuppliers = ref(false);
 const settings = ref<StoreSettings>(INITIAL_STORE_SETTINGS);
@@ -417,7 +418,7 @@ export function useAppViewModel() {
     locationId?: string,
     options?: { force?: boolean; silent?: boolean }
   ): Promise<boolean> => {
-    const branchId = localStorage.getItem('branchId');
+    const branchId = activeBranchId.value || localStorage.getItem('branchId');
     if (!branchId || branchId === 'null' || branchId === 'undefined') return false;
 
     const force = Boolean(options?.force);
@@ -442,12 +443,13 @@ export function useAppViewModel() {
       }
     }
 
-    if (inFlightProductsPromise) {
-      return inFlightProductsPromise;
+    const existingPromise = inFlightProductsPromises.get(cacheKey);
+    if (existingPromise) {
+      return existingPromise;
     }
 
     isFetchingProducts.value = true;
-    inFlightProductsPromise = (async () => {
+    const promise = (async () => {
       try {
         const locQuery = locationId ? `&locationId=${encodeURIComponent(locationId)}` : '';
         const productsData = await api.get<any>(`/api/products?storeBranchId=${branchId}${locQuery}`, {
@@ -457,16 +459,20 @@ export function useAppViewModel() {
 
         if (Array.isArray(productsList)) {
           const mappedProducts: Product[] = productsList.map(mapBackendProduct);
-          products.value = mappedProducts;
-          loadedProductsCacheKey.value = cacheKey;
           const syncedAt = await cacheBranchProducts(cacheKey, mappedProducts, true);
-          productsLastSyncedAt.value = syncedAt;
+          const currentBranch = activeBranchId.value || localStorage.getItem('branchId');
+          if (currentBranch === branchId) {
+            products.value = mappedProducts;
+            loadedProductsCacheKey.value = cacheKey;
+            productsLastSyncedAt.value = syncedAt;
+          }
           return true;
         }
         return false;
       } catch (err) {
         console.error('Failed to fetch products:', err);
-        if (products.value.length === 0) {
+        const currentBranch = activeBranchId.value || localStorage.getItem('branchId');
+        if (currentBranch === branchId && products.value.length === 0) {
           try {
             const cached = await getCachedProductsWithMeta(cacheKey);
             if (cached.products.length > 0) {
@@ -478,16 +484,19 @@ export function useAppViewModel() {
         }
         return false;
       } finally {
-        isFetchingProducts.value = false;
-        inFlightProductsPromise = null;
+        inFlightProductsPromises.delete(cacheKey);
+        if (inFlightProductsPromises.size === 0) {
+          isFetchingProducts.value = false;
+        }
       }
     })();
 
-    return inFlightProductsPromise;
+    inFlightProductsPromises.set(cacheKey, promise);
+    return promise;
   };
 
   const persistProductsCache = async (locationId?: string) => {
-    const branchId = localStorage.getItem('branchId');
+    const branchId = activeBranchId.value || localStorage.getItem('branchId');
     if (!branchId || branchId === 'null' || branchId === 'undefined') return;
     const cacheKey = loadedProductsCacheKey.value || buildProductCacheKey(branchId, locationId);
     const syncedAt = await cacheBranchProducts(cacheKey, products.value, true);
@@ -609,6 +618,7 @@ export function useAppViewModel() {
       }
     } catch (err) {
       console.error('Failed to fetch sales history:', err);
+      transactionsHistory.value = [];
     } finally {
       isFetchingSales.value = false;
     }
@@ -619,7 +629,7 @@ export function useAppViewModel() {
       currentShift.value = null;
       return;
     }
-    const branchId = localStorage.getItem('branchId') || '';
+    const branchId = activeBranchId.value || localStorage.getItem('branchId') || '';
     const cashierId = localStorage.getItem('cashierId') || localStorage.getItem('userId') || '';
     try {
       const shift = await api.get<CashierShift>('/api/shifts/open', { suppressToast: true });
@@ -644,7 +654,7 @@ export function useAppViewModel() {
     try {
       const shift = await api.post<CashierShift>('/api/shifts/open', { openingCash });
       currentShift.value = shift;
-      const branchId = localStorage.getItem('branchId') || '';
+      const branchId = activeBranchId.value || localStorage.getItem('branchId') || '';
       if (isElectron() && branchId && shift) {
         try { await (window as any).ipcRenderer.invoke('db:save-shift', { shift }); } catch (e) {}
       }
@@ -664,7 +674,7 @@ export function useAppViewModel() {
     try {
       const shift = await api.post<CashierShift>('/api/shifts/close', { actualCash, notes });
       currentShift.value = null;
-      const branchId = localStorage.getItem('branchId') || '';
+      const branchId = activeBranchId.value || localStorage.getItem('branchId') || '';
       const cashierId = localStorage.getItem('cashierId') || localStorage.getItem('userId') || '';
       if (isElectron() && branchId && cashierId) {
         try { await (window as any).ipcRenderer.invoke('db:clear-active-shifts', { branchId, cashierId }); } catch (e) {}
@@ -825,6 +835,30 @@ export function useAppViewModel() {
     }
   };
 
+  const resetBranchScopedState = (newBranchId?: string | null, newStoreId?: string | null) => {
+    products.value = [];
+    productsLastSyncedAt.value = null;
+    loadedProductsCacheKey.value = null;
+    transactionsHistory.value = [];
+    lastTransaction.value = null;
+    cashMovementAnalytics.value = null;
+    shiftSales.value = [];
+    pendingCashierApprovals.value = [];
+    currentShift.value = null;
+    suppliers.value = [];
+    usePurchaseOrderCart().syncCartToBranch(newBranchId);
+    if (isElectron()) {
+      try {
+        (window as any).ipcRenderer?.invoke('sync:set-config', {
+          branchId: newBranchId || '',
+          storeId: newStoreId || activeStoreId.value || localStorage.getItem('storeId') || ''
+        });
+      } catch (err) {
+        console.warn('Failed to update sync branch context:', err);
+      }
+    }
+  };
+
   const switchContext = async (targetStoreId: string, targetBranchId?: string): Promise<boolean> => {
     try {
       const isDesktop = isElectron();
@@ -901,10 +935,10 @@ export function useAppViewModel() {
         }
       }
 
-      // 3. Reload settings, products (cache-first for new context), and shifts (background resilient)
-      products.value = [];
-      productsLastSyncedAt.value = null;
-      loadedProductsCacheKey.value = null;
+      // 3. Clear stale branch-scoped state and reload context data
+      const resolvedNewBranchId = updatedUser?.branchId || targetBranchId || activeBranchId.value || '';
+      const resolvedNewStoreId = updatedUser?.storeId || targetStoreId || activeStoreId.value || '';
+      resetBranchScopedState(resolvedNewBranchId, resolvedNewStoreId);
       try {
         await Promise.allSettled([
           fetchSettings(),
@@ -938,9 +972,7 @@ export function useAppViewModel() {
       localStorage.setItem('branchName', branchName);
       activeBranchName.value = branchName;
     }
-    products.value = [];
-    productsLastSyncedAt.value = null;
-    loadedProductsCacheKey.value = null;
+    resetBranchScopedState(branchId, currentStoreId);
     await fetchSettings();
     await fetchProducts();
   };
@@ -1175,9 +1207,9 @@ export function useAppViewModel() {
   };
 
   const handleTransactionCompleted = async (txn: Transaction) => {
-    const storeId = localStorage.getItem('storeId');
+    const storeId = activeStoreId.value || localStorage.getItem('storeId');
     const cashierId = localStorage.getItem('cashierId');
-    const branchId = localStorage.getItem('branchId');
+    const branchId = activeBranchId.value || localStorage.getItem('branchId');
 
     if (!storeId || !cashierId || !branchId) {
       showToast('Error: Active session credentials not found. Please log in again.', 'error');

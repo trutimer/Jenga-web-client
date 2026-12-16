@@ -989,7 +989,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+import { ref, onMounted, computed, watch } from 'vue';
 import { 
   Users, 
   Search, 
@@ -1675,6 +1675,12 @@ const getInvoiceStatusBadge = (status: string) => {
       return 'bg-surface-container-high text-on-surface-variant';
   }
 };
+
+watch(() => vm.activeBranchId.value, (newBranchId, oldBranchId) => {
+  if (newBranchId !== oldBranchId) {
+    fetchCustomers();
+  }
+});
 
 // Lifecycle
 onMounted(() => {

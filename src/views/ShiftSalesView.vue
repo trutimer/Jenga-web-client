@@ -271,7 +271,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { formatCurrency } from '../models/mockData';
@@ -297,6 +297,13 @@ const shiftSales = computed(() => vm.shiftSales.value);
 
 const selectedSale = ref<any | null>(null);
 const isReversing = ref(false);
+
+watch(() => vm.activeBranchId.value, (newBranchId, oldBranchId) => {
+  if (newBranchId && newBranchId !== oldBranchId) {
+    selectedSale.value = null;
+    vm.fetchShiftSales();
+  }
+});
 
 onMounted(() => {
   vm.fetchShiftSales();

@@ -852,6 +852,8 @@ const switchTab = (tabId: string) => {
 // Data Loading
 const getResolvedStoreId = () => vm.activeStoreId.value || localStorage.getItem('storeId') || undefined;
 
+const totalLocationValuation = ref<number | null>(null);
+
 const loadAllData = async () => {
   isLoading.value = true;
   try {
@@ -862,6 +864,25 @@ const loadAllData = async () => {
     ]);
     locations.value = locs;
     branches.value = brs;
+
+    // Aggregate store-wide valuation across all inventory locations
+    if (locs.length > 0) {
+      const stockLists = await Promise.all(
+        locs.map(loc => warehouseService.getLocationStock(loc.id).catch(() => []))
+      );
+      let valuation = 0;
+      for (const stockList of stockLists) {
+        for (const item of stockList) {
+          const itemVal = item.totalValuation !== undefined && item.totalValuation !== null
+            ? Number(item.totalValuation)
+            : (Number(item.quantity) || 0) * (Number(item.costPrice) || 0);
+          valuation += Number.isFinite(itemVal) ? itemVal : 0;
+        }
+      }
+      totalLocationValuation.value = valuation;
+    } else {
+      totalLocationValuation.value = 0;
+    }
 
     // Load transfers & ledger
     await Promise.all([
@@ -920,10 +941,16 @@ const fetchLedger = async () => {
   }
 };
 
-// Re-load when active store changes in top-bar
+// Re-load when active store or branch changes in top-bar
 watch(() => vm.activeStoreId.value, (newStoreId) => {
   if (newStoreId) {
     loadAllData();
+  }
+});
+
+watch(() => vm.activeBranchId.value, (newBranchId, oldBranchId) => {
+  if (newBranchId && newBranchId !== oldBranchId) {
+    vm.fetchProducts();
   }
 });
 
@@ -941,7 +968,10 @@ const branchStockCount = computed(() =>
 );
 
 const totalStockValuation = computed(() => {
-  // Aggregate approximate valuation from products
+  if (totalLocationValuation.value !== null) {
+    return totalLocationValuation.value;
+  }
+  // Fallback approximate valuation from active branch products
   return vm.products.value.reduce((sum, p) => sum + ((p.stock || 0) * (p.cost || 0)), 0);
 });
 

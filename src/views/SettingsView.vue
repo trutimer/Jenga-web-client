@@ -3435,7 +3435,7 @@ const handleSavePromoRule = async () => {
 
 const handleDeletePromoRule = async (id: string) => {
   try {
-    await branchPricingService.deleteBranchDiscountRule(id);
+    await branchPricingService.deleteBranchDiscountRule(id, selectedDiscountBranchId.value || undefined);
     showToast('Promotional rule removed', 'success');
     await loadBranchDiscounts();
   } catch (err: any) {
@@ -3570,6 +3570,22 @@ watch(makerCheckerTab, async (newTab) => {
   }
   if (activeSection.value === 'maker-checker' && newTab === 'pending') {
     await fetchPendingApprovals();
+  }
+});
+
+watch(() => activeBranchId.value, async (newBranchId, oldBranchId) => {
+  if (newBranchId && newBranchId !== oldBranchId) {
+    isStoreLoaded.value = false;
+    isMakerCheckerPoliciesLoaded.value = false;
+    isPendingApprovalsLoaded.value = false;
+    currentBranchName.value = activeBranchName.value || currentBranchName.value;
+    selectedBranchId.value = newBranchId;
+    selectedPolicyBranchId.value = newBranchId;
+    selectedDiscountBranchId.value = newBranchId;
+    await Promise.all([
+      fetchUserProfile(),
+      loadDataForCurrentSection(true)
+    ]);
   }
 });
 
