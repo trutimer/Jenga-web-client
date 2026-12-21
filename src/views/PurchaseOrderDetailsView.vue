@@ -48,7 +48,7 @@
                 class="px-2.5 py-1 rounded-full text-xs font-bold uppercase inline-flex items-center gap-1.5 font-sans"
                 :class="getStatusBadgeClass(po.status)"
               >
-                <span v-if="po.status === 'PENDING_APPROVAL'" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                <span v-if="po.status === 'PENDING_APPROVAL' || po.status === 'PENDING_CANCELLATION'" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
                 <span>{{ formatStatusLabel(po.status) }}</span>
               </span>
             </div>
@@ -103,9 +103,9 @@
             <span>{{ $t('purchaseOrders.receiveGoodsBtn') }}</span>
           </button>
 
-          <!-- Cancel PO (If Draft, Approved, Partially Received) -->
+          <!-- Cancel PO (If Draft, Pending Approval, Approved, or Partially Received) -->
           <button 
-            v-if="(po.status === 'DRAFT' || po.status === 'APPROVED' || po.status === 'PENDING_APPROVAL') && canEditPo"
+            v-if="(po.status === 'DRAFT' || po.status === 'APPROVED' || po.status === 'PENDING_APPROVAL' || po.status === 'PARTIALLY_RECEIVED') && canEditPo"
             type="button"
             @click="handleCancelPo"
             :disabled="isProcessingAction"
@@ -209,21 +209,34 @@
         </div>
       </div>
 
-      <!-- MAKER-CHECKER DECISION CARD (When Pending Approval) -->
+      <!-- MAKER-CHECKER DECISION CARD (When Pending Approval or Pending Cancellation) -->
       <div 
-        v-if="po.status === 'PENDING_APPROVAL'" 
-        class="p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+        v-if="po.status === 'PENDING_APPROVAL' || po.status === 'PENDING_CANCELLATION'" 
+        class="p-5 rounded-2xl border flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+        :class="po.status === 'PENDING_CANCELLATION' ? 'bg-orange-500/10 border-orange-500/30' : 'bg-amber-500/10 border-amber-500/30'"
       >
         <div class="flex items-start gap-3.5">
-          <div class="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+          <div
+            class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5"
+            :class="po.status === 'PENDING_CANCELLATION' ? 'bg-orange-500/20 text-orange-700' : 'bg-amber-500/20 text-amber-700'"
+          >
             <ShieldAlert class="w-5 h-5" />
           </div>
           <div>
-            <h4 class="text-sm font-bold text-amber-950">
-              {{ $t('purchaseOrders.makerCheckerNotice') }}
+            <h4 class="text-sm font-bold" :class="po.status === 'PENDING_CANCELLATION' ? 'text-orange-950' : 'text-amber-950'">
+              {{ po.status === 'PENDING_CANCELLATION' ? 'Purchase Order Cancellation Pending Approval' : $t('purchaseOrders.makerCheckerNotice') }}
             </h4>
-            <p class="text-xs text-amber-900 mt-0.5 leading-relaxed max-w-2xl font-medium">
-              {{ $t('purchaseOrders.makerCheckerPendingNotice') }}
+            <p class="text-xs mt-0.5 leading-relaxed max-w-2xl font-medium" :class="po.status === 'PENDING_CANCELLATION' ? 'text-orange-900' : 'text-amber-900'">
+              <template v-if="po.status === 'PENDING_CANCELLATION'">
+                A cancellation request for this order is awaiting Maker-Checker authorization.
+                Unreceived amount to cancel/return: <strong class="font-mono">{{ formatCurrency(remainingUnreceivedAmount, currency) }}</strong>
+                <span v-if="(po.totalActualCost || 0) > 0">
+                  (Already received: <strong class="font-mono">{{ formatCurrency(po.totalActualCost || 0, currency) }}</strong> remains in stock).
+                </span>
+              </template>
+              <template v-else>
+                {{ $t('purchaseOrders.makerCheckerPendingNotice') }}
+              </template>
             </p>
           </div>
         </div>
@@ -237,7 +250,7 @@
             class="px-3.5 py-2 rounded-xl bg-surface-container-lowest hover:bg-error/10 text-error border border-error/30 font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
           >
             <X class="w-3.5 h-3.5" />
-            <span>{{ $t('purchaseOrders.rejectPoBtn') }}</span>
+            <span>{{ po.status === 'PENDING_CANCELLATION' ? 'Reject Cancellation' : $t('purchaseOrders.rejectPoBtn') }}</span>
           </button>
 
           <button 
@@ -247,7 +260,7 @@
             class="px-4.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all active:scale-95 border-0"
           >
             <Check class="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>{{ $t('purchaseOrders.approvePoBtn') }}</span>
+            <span>{{ po.status === 'PENDING_CANCELLATION' ? 'Approve Cancellation' : $t('purchaseOrders.approvePoBtn') }}</span>
           </button>
         </div>
       </div>
@@ -596,17 +609,31 @@
       <Modal 
         :isOpen="showDecisionModal" 
         :onClose="() => showDecisionModal = false"
-        :title="decisionType === 'APPROVE' ? $t('purchaseOrders.approvePoBtn') : $t('purchaseOrders.rejectPoBtn')"
+        :title="po.status === 'PENDING_CANCELLATION'
+          ? (decisionType === 'APPROVE' ? 'Approve PO Cancellation' : 'Reject PO Cancellation')
+          : (decisionType === 'APPROVE' ? $t('purchaseOrders.approvePoBtn') : $t('purchaseOrders.rejectPoBtn'))"
         maxWidth="max-w-md"
       >
         <div class="space-y-4 text-xs font-sans">
           <p class="text-on-surface-variant font-medium leading-relaxed">
-            <span v-if="decisionType === 'APPROVE'">
-              Are you sure you want to approve Purchase Order <strong>{{ po.poNumber }}</strong> for <strong>{{ formatCurrency(po.totalEstimatedCost, currency) }}</strong>?
-            </span>
-            <span v-else>
-              Please provide a specific reason for rejecting Purchase Order <strong>{{ po.poNumber }}</strong>. The maker will be notified.
-            </span>
+            <template v-if="po.status === 'PENDING_CANCELLATION'">
+              <span v-if="decisionType === 'APPROVE'">
+                Are you sure you want to approve cancelling Purchase Order <strong>{{ po.poNumber }}</strong>?
+                Unreceived amount of <strong>{{ formatCurrency(remainingUnreceivedAmount, currency) }}</strong> will be cancelled
+                <span v-if="po.paymentType === 'CASH'">and unspent held cash will be returned to the open cashier shift drawer</span>.
+              </span>
+              <span v-else>
+                Please provide a reason for rejecting the cancellation of Purchase Order <strong>{{ po.poNumber }}</strong>. The order will be restored to its previous active status.
+              </span>
+            </template>
+            <template v-else>
+              <span v-if="decisionType === 'APPROVE'">
+                Are you sure you want to approve Purchase Order <strong>{{ po.poNumber }}</strong> for <strong>{{ formatCurrency(po.totalEstimatedCost, currency) }}</strong>?
+              </span>
+              <span v-else>
+                Please provide a specific reason for rejecting Purchase Order <strong>{{ po.poNumber }}</strong>. The maker will be notified.
+              </span>
+            </template>
           </p>
 
           <!-- Notes (If approve) -->
@@ -664,7 +691,7 @@
         :isOpen="showCancelModal" 
         :onClose="() => { showCancelModal = false; cancelReason = ''; }"
         :title="$t('purchaseOrders.cancelPoBtn') || 'Cancel Purchase Order'"
-        maxWidth="max-w-md"
+        maxWidth="max-w-lg"
       >
         <div class="space-y-4 text-xs font-sans">
           <!-- Warning banner -->
@@ -674,21 +701,55 @@
             </div>
             <div class="space-y-1">
               <span class="font-bold text-on-surface block text-xs">
-                Cancel Purchase Order {{ po.poNumber }}?
+                Cancel {{ po.status === 'PARTIALLY_RECEIVED' ? 'Remaining Unreceived Goods on ' : '' }}Purchase Order {{ po.poNumber }}?
               </span>
               <p class="text-on-surface-variant text-[11px] leading-relaxed">
-                This will cancel the order and mark it as void.
+                <template v-if="po.status === 'PARTIALLY_RECEIVED'">
+                  Already-received goods remain in inventory and completed ledger entries. This will cancel the remaining unreceived items and close the order.
+                </template>
+                <template v-else>
+                  This will cancel the order and mark it as void.
+                </template>
                 <span v-if="po.paymentType === 'CASH'">
-                  Any reserved register funds will automatically be released back to the cashier shift drawer.
+                  Remaining unspent funds (<strong class="font-mono">{{ formatCurrency(remainingUnreceivedAmount, currency) }}</strong>) will be returned to the open cashier shift drawer.
                 </span>
               </p>
             </div>
           </div>
 
-          <!-- Quick order summary pill -->
-          <div class="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant/60 flex items-center justify-between text-[11px]">
-            <span class="text-outline font-medium">Order Total:</span>
-            <span class="font-mono font-bold text-on-surface">{{ formatCurrency(po.totalEstimatedCost, currency) }}</span>
+          <!-- Financial & Unreceived Breakdown -->
+          <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/60 space-y-2 text-[11px]">
+            <div class="flex items-center justify-between">
+              <span class="text-outline font-medium">Estimated Order Total:</span>
+              <span class="font-mono font-bold text-on-surface">{{ formatCurrency(po.totalEstimatedCost, currency) }}</span>
+            </div>
+            <div v-if="(po.totalActualCost || 0) > 0 || po.status === 'PARTIALLY_RECEIVED'" class="flex items-center justify-between">
+              <span class="text-outline font-medium">Already Received (Kept in Stock &amp; GL):</span>
+              <span class="font-mono font-bold text-emerald-700">{{ formatCurrency(po.totalActualCost || 0, currency) }}</span>
+            </div>
+            <div class="flex items-center justify-between pt-1.5 border-t border-outline-variant/50">
+              <span class="text-on-surface font-bold">
+                {{ po.paymentType === 'CASH' ? 'Remaining Unreceived Amount to Return:' : 'Remaining Unreceived Amount to Cancel:' }}
+              </span>
+              <span class="font-mono font-black text-primary text-xs">{{ formatCurrency(remainingUnreceivedAmount, currency) }}</span>
+            </div>
+            <div v-if="unreceivedItemsSummary.length > 0" class="pt-1.5 border-t border-outline-variant/40 text-[10px] text-outline space-y-1">
+              <span class="font-bold uppercase tracking-wider block">Unreceived Items ({{ unreceivedItemsSummary.length }}):</span>
+              <div v-for="u in unreceivedItemsSummary" :key="u.productId" class="flex items-center justify-between font-mono">
+                <span class="truncate pr-2 text-on-surface-variant font-sans">{{ u.productName }} ({{ u.remainingLabel }})</span>
+                <span class="shrink-0 font-bold text-on-surface">{{ formatCurrency(u.remainingAmount, currency) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div
+            v-if="po.status === 'APPROVED' || po.status === 'PARTIALLY_RECEIVED'"
+            class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-900 text-[11px] flex items-start gap-2"
+          >
+            <ShieldAlert class="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <span class="leading-relaxed">
+              Per your store's <strong>Purchase Order Approval Policy</strong>, cancelling an active or partially received order may be routed for Checker authorization before finalizing.
+            </span>
           </div>
 
           <!-- Reason input -->
@@ -700,7 +761,7 @@
               v-model="cancelReason"
               rows="3"
               required
-              placeholder="e.g. Supplier out of stock, vendor cannot fulfill, duplicate order..."
+              placeholder="e.g. Supplier out of stock for remaining items, short delivery accepted, duplicate order..."
               class="w-full bg-surface-container-low p-2.5 rounded-xl border border-outline-variant text-xs outline-none focus:border-error focus:ring-1 focus:ring-error resize-none font-medium text-on-surface transition-all placeholder:text-outline/60"
             />
           </div>
@@ -718,12 +779,12 @@
           <button 
             type="button"
             @click="handleConfirmCancel"
-            :disabled="isProcessingAction || !cancelReason.trim()"
+            :disabled="isProcessingAction || cancelReason.trim().length < 3"
             class="px-4.5 py-2 rounded-lg bg-error hover:bg-error/90 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-40 border-0 transition-colors"
           >
             <RotateCw v-if="isProcessingAction" class="w-3.5 h-3.5 animate-spin" />
             <XCircle v-else class="w-3.5 h-3.5" />
-            <span>{{ isProcessingAction ? 'Cancelling...' : 'Confirm Cancellation' }}</span>
+            <span>{{ isProcessingAction ? 'Submitting...' : 'Confirm Cancellation' }}</span>
           </button>
         </template>
       </Modal>
@@ -1124,12 +1185,69 @@ const receiveItemsState = ref<ReceiveItemRow[]>([]);
 
 const isApprovedOrBeyond = computed(() => {
   if (!po.value) return false;
-  return ['APPROVED', 'PARTIALLY_RECEIVED', 'RECEIVED'].includes(po.value.status);
+  return ['APPROVED', 'PARTIALLY_RECEIVED', 'PENDING_CANCELLATION', 'RECEIVED'].includes(po.value.status);
 });
 
 const canUserApprove = computed(() => {
-  if (!po.value || po.value.status !== 'PENDING_APPROVAL') return false;
+  if (!po.value || (po.value.status !== 'PENDING_APPROVAL' && po.value.status !== 'PENDING_CANCELLATION')) return false;
   return isOwnerOrAdmin.value || vm.hasPermission('maker_checker:approve');
+});
+
+const computeItemRemainingAmount = (item: PurchaseOrder['items'][number]): number => {
+  if (item.remainingAmount != null) {
+    return Math.max(0, Number(item.remainingAmount) || 0);
+  }
+  const conv = item.isWholesale && (item.conversionFactor || 1) > 1 ? Number(item.conversionFactor) : 1;
+  const orderedPieces = item.quantityOrderedPieces != null
+    ? Number(item.quantityOrderedPieces)
+    : (Number(item.quantityOrdered) || 0) * conv;
+  const receivedPieces = item.quantityReceivedPieces != null
+    ? Number(item.quantityReceivedPieces)
+    : (Number(item.quantityReceived) || 0) * conv;
+  const remainingPieces = Math.max(0, orderedPieces - receivedPieces);
+  if (remainingPieces <= 0) return 0;
+  const lineTotal = Number(item.totalCost) || 0;
+  if (receivedPieces <= 0) return Math.round(lineTotal * 100) / 100;
+  const receivedCost = Math.round(((receivedPieces * (Number(item.unitCost) || 0)) / conv) * 100) / 100;
+  return Math.max(0, Math.round((lineTotal - receivedCost) * 100) / 100);
+};
+
+const remainingUnreceivedAmount = computed(() => {
+  if (!po.value) return 0;
+  if (po.value.remainingUnreceivedAmount != null) {
+    return Math.max(0, Number(po.value.remainingUnreceivedAmount) || 0);
+  }
+  if (['RECEIVED', 'CANCELLED', 'REJECTED'].includes(po.value.status)) return 0;
+  return Math.round(
+    po.value.items.reduce((sum, item) => sum + computeItemRemainingAmount(item), 0) * 100
+  ) / 100;
+});
+
+const unreceivedItemsSummary = computed(() => {
+  if (!po.value) return [];
+  return po.value.items
+    .map(item => {
+      const conv = item.isWholesale && (item.conversionFactor || 1) > 1 ? Number(item.conversionFactor) : 1;
+      const orderedPieces = item.quantityOrderedPieces != null
+        ? Number(item.quantityOrderedPieces)
+        : (Number(item.quantityOrdered) || 0) * conv;
+      const receivedPieces = item.quantityReceivedPieces != null
+        ? Number(item.quantityReceivedPieces)
+        : (Number(item.quantityReceived) || 0) * conv;
+      const remainingPieces = Math.max(0, orderedPieces - receivedPieces);
+      const remainingAmount = computeItemRemainingAmount(item);
+      const remainingLabel = conv > 1
+        ? `${remainingPieces} pcs unreceived`
+        : `${remainingPieces} ${remainingPieces === 1 ? 'pc' : 'pcs'} unreceived`;
+      return {
+        productId: item.productId,
+        productName: item.productName,
+        remainingPieces,
+        remainingAmount,
+        remainingLabel
+      };
+    })
+    .filter(x => x.remainingPieces > 0);
 });
 
 const totalOrderedUnits = computed(() => {
@@ -1176,6 +1294,7 @@ const getStatusBadgeClass = (status: PurchaseOrderStatus) => {
     case 'PENDING_APPROVAL': return 'bg-amber-500/15 text-amber-700 border border-amber-500/30';
     case 'APPROVED': return 'bg-blue-500/15 text-blue-700 border border-blue-500/30';
     case 'PARTIALLY_RECEIVED': return 'bg-purple-500/15 text-purple-700 border border-purple-500/30';
+    case 'PENDING_CANCELLATION': return 'bg-orange-500/15 text-orange-700 border border-orange-500/30';
     case 'RECEIVED': return 'bg-emerald-500/15 text-emerald-700 border border-emerald-500/30';
     case 'REJECTED':
     case 'CANCELLED': return 'bg-error/15 text-error border border-error/30';
@@ -1189,6 +1308,7 @@ const formatStatusLabel = (status: PurchaseOrderStatus) => {
     case 'PENDING_APPROVAL': return 'Pending Approval';
     case 'APPROVED': return 'Approved';
     case 'PARTIALLY_RECEIVED': return 'Partially Received';
+    case 'PENDING_CANCELLATION': return 'Pending Cancellation';
     case 'RECEIVED': return 'Received';
     case 'REJECTED': return 'Rejected';
     case 'CANCELLED': return 'Cancelled';
@@ -1340,14 +1460,21 @@ const handleCancelPo = () => {
 };
 
 const handleConfirmCancel = async () => {
-  if (!po.value || !cancelReason.value.trim()) return;
+  if (!po.value || cancelReason.value.trim().length < 3) {
+    showToast('Please enter a valid cancellation reason (at least 3 characters).', 'error');
+    return;
+  }
 
   isProcessingAction.value = true;
   try {
     const updated = await purchaseOrderService.cancelPurchaseOrder(po.value.id, cancelReason.value.trim());
     po.value = updated;
     showCancelModal.value = false;
-    showToast('Purchase order cancelled successfully.', 'info');
+    if (updated.status === 'PENDING_CANCELLATION') {
+      showToast('Purchase order cancellation submitted for Maker-Checker approval.', 'info');
+    } else {
+      showToast('Purchase order cancelled successfully.', 'info');
+    }
   } catch (err: any) {
     showToast(err.message || 'Failed to cancel purchase order', 'error');
   } finally {
@@ -1390,6 +1517,7 @@ const handleConfirmDecision = async () => {
     const pendingRequests = await makerCheckerService.getPendingRequests();
     const targetReq = pendingRequests.find(r => r.entityId === po.value?.id || r.requestNumber === po.value?.poNumber);
 
+    const isCancellingFlow = po.value.status === 'PENDING_CANCELLATION';
     if (decisionType.value === 'APPROVE') {
       if (targetReq) {
         await makerCheckerService.approveRequest(targetReq.id, decisionText.value || undefined);
@@ -1397,13 +1525,19 @@ const handleConfirmDecision = async () => {
         // Fallback: direct submit/approval
         await purchaseOrderService.submitForApproval(po.value.id);
       }
-      showToast('Purchase Order approved successfully!', 'success');
+      showToast(
+        isCancellingFlow ? 'Purchase Order cancellation approved!' : 'Purchase Order approved successfully!',
+        'success'
+      );
     } else {
       if (!targetReq) {
         throw new Error('Maker-Checker request record not found for rejection');
       }
       await makerCheckerService.rejectRequest(targetReq.id, decisionText.value);
-      showToast('Purchase Order rejected.', 'info');
+      showToast(
+        isCancellingFlow ? 'Cancellation rejected — order restored.' : 'Purchase Order rejected.',
+        'info'
+      );
     }
 
     showDecisionModal.value = false;

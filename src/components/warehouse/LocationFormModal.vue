@@ -35,8 +35,9 @@
         <!-- Location Type Selector (Only on create) -->
         <div v-if="!isEditing" class="space-y-1.5">
           <label class="text-xs font-bold text-on-surface uppercase tracking-wider block">Location Type</label>
-          <div class="grid grid-cols-2 gap-3">
+          <div :class="props.allowWarehouseCreation ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-1 gap-3'">
             <button
+              v-if="props.allowWarehouseCreation"
               type="button"
               @click="formData.locationType = 'WAREHOUSE'"
               class="p-3 rounded-xl border text-left flex flex-col gap-1 transition-all cursor-pointer"
@@ -131,8 +132,8 @@
           />
         </div>
 
-        <!-- Served Branches Policy (For Standalone Warehouses) -->
-        <div v-if="formData.locationType === 'WAREHOUSE'" class="space-y-3 pt-2 border-t border-outline-variant/60">
+        <!-- Served Branches Policy (For Standalone Warehouses, Store Admin only) -->
+        <div v-if="formData.locationType === 'WAREHOUSE' && props.allowWarehouseCreation" class="space-y-3 pt-2 border-t border-outline-variant/60">
           <div class="flex items-center justify-between">
             <div>
               <span class="text-xs font-bold text-on-surface block">Branch Distribution Scope</span>
@@ -157,7 +158,7 @@
             <span class="text-[11px] font-bold text-on-surface block uppercase tracking-wider">Select Authorized Branches:</span>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label 
-                v-for="b in branches" 
+                v-for="b in authorizationBranches" 
                 :key="b.id"
                 class="flex items-center gap-2 text-xs text-on-surface cursor-pointer p-1.5 rounded-lg hover:bg-surface-container transition-colors"
               >
@@ -214,7 +215,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { ref, watch, computed } from 'vue';
 import { 
   Warehouse, 
   Store, 
@@ -231,11 +232,20 @@ import type {
 } from '../../models/types';
 import { warehouseService } from '../../services/warehouseService';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   isOpen: boolean;
   location?: InventoryLocation | null;
   branches: StoreBranchInfo[];
-}>();
+  allBranches?: StoreBranchInfo[];
+  allowWarehouseCreation?: boolean;
+}>(), {
+  allBranches: () => [],
+  allowWarehouseCreation: true
+});
+
+const authorizationBranches = computed(() =>
+  props.allBranches && props.allBranches.length > 0 ? props.allBranches : props.branches
+);
 
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -286,7 +296,7 @@ watch(() => props.isOpen, (open) => {
       formData.value = {
         name: '',
         code: '',
-        locationType: 'WAREHOUSE',
+        locationType: props.allowWarehouseCreation ? 'WAREHOUSE' : 'BRANCH_WAREHOUSE',
         storeBranchId: props.branches[0]?.id || '',
         servesAllBranches: true,
         address: '',

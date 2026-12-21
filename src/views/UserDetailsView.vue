@@ -126,7 +126,7 @@
                   </td>
                   <td class="px-4 py-3">
                     <span class="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-surface-container-high text-on-surface-variant border border-outline-variant">
-                      {{ perm.category }}
+                      {{ formatCategoryLabel(perm.category) }}
                     </span>
                   </td>
                   <td class="px-4 py-3 text-xs text-on-surface-variant max-w-xs truncate">
@@ -360,7 +360,7 @@
             class="px-3 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             :class="activeCategoryTab === cat ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high'"
           >
-            {{ cat }}
+            {{ cat === 'ALL' ? 'ALL' : formatCategoryLabel(cat) }}
           </button>
         </div>
 
@@ -378,7 +378,7 @@
             <!-- Category Header -->
             <div class="flex items-center justify-between bg-surface-container-low px-3 py-2 rounded-lg border border-outline-variant/60">
               <span class="text-xs font-black uppercase tracking-wider text-on-surface font-mono">
-                {{ group.category }} ({{ group.permissions.length }})
+                {{ formatCategoryLabel(group.category) }} ({{ group.permissions.length }})
               </span>
               <div class="flex items-center gap-3 text-xs">
                 <button 
@@ -609,6 +609,13 @@ const assignedPermissionObjects = computed(() => {
     } as Permission;
   });
 });
+
+const formatCategoryLabel = (category?: string): string => {
+  if (!category) return 'GENERAL';
+  const upper = category.toUpperCase();
+  if (upper === 'WAREHOUSES_LOGISTICS') return 'WAREHOUSES & LOGISTICS';
+  return upper.replace(/_/g, ' ');
+};
 
 // Available categories for tabs
 const availableCategories = computed(() => {

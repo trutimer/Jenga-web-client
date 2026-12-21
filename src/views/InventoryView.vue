@@ -852,8 +852,7 @@
             <!-- Buy Cost & Retail Selling Price -->
             <div class="flex flex-col gap-1.5">
               <label class="text-xs font-bold text-on-surface-variant uppercase tracking-widest">{{ $t('inventory.buyCostWhole', { currency }) }}</label>
-              <input 
-                type="number"
+              <MoneyInput 
                 step="0.01"
                 required
                 v-model="newProdCost"
@@ -864,8 +863,7 @@
 
             <div class="flex flex-col gap-1.5">
               <label class="text-xs font-bold text-on-surface-variant uppercase tracking-widest">{{ $t('inventory.retailSellingPrice', { currency }) }}</label>
-              <input 
-                type="number"
+              <MoneyInput 
                 step="0.01"
                 required
                 v-model="newProdPrice"
@@ -880,8 +878,7 @@
                 {{ $t('inventory.wholesalePrice', { currency }) }}
                 <span v-if="newProdConversionFactor && Number(newProdConversionFactor) > 1" class="text-error">*</span>
               </label>
-              <input 
-                type="number"
+              <MoneyInput 
                 step="0.01"
                 v-model="newProdWholesalePrice"
                 :placeholder="$t('inventory.wholesalePricePlaceholder')"
@@ -1116,8 +1113,7 @@
         <!-- Buy Cost & Retail Selling Price -->
         <div class="flex flex-col gap-1.5">
           <label class="text-xs font-bold text-on-surface-variant uppercase tracking-widest">{{ $t('inventory.buyCostWhole', { currency }) }}</label>
-          <input 
-            type="number"
+          <MoneyInput 
             step="0.01"
             required
             v-model="editProdCost"
@@ -1128,8 +1124,7 @@
 
         <div class="flex flex-col gap-1.5">
           <label class="text-xs font-bold text-on-surface-variant uppercase tracking-widest">{{ $t('inventory.retailSellingPrice', { currency }) }}</label>
-          <input 
-            type="number"
+          <MoneyInput 
             step="0.01"
             required
             v-model="editProdPrice"
@@ -1144,8 +1139,7 @@
             {{ $t('inventory.wholesalePrice', { currency }) }}
             <span v-if="editProdConversionFactor && Number(editProdConversionFactor) > 1" class="text-error">*</span>
           </label>
-          <input 
-            type="number"
+          <MoneyInput 
             step="0.01"
             v-model="editProdWholesalePrice"
             :placeholder="$t('inventory.wholesalePricePlaceholder')"
@@ -1439,6 +1433,7 @@ import { api } from '../services/api';
 import Modal from '../components/common/Modal.vue';
 import JengaLoader from '../components/common/JengaLoader.vue';
 import EmptyPoCartModal from '../components/common/EmptyPoCartModal.vue';
+import MoneyInput from '../components/common/MoneyInput.vue';
 import StockAdjustmentPendingCard from '../components/inventory/StockAdjustmentPendingCard.vue';
 import {
   isPendingApprovalResponse,
@@ -2258,9 +2253,17 @@ const handleEditProduct = async () => {
   }
 
   try {
-    let cat = categories.value.find(c => c.name.toLowerCase() === editProdCategory.value.toLowerCase());
-    if (!cat && editProdCategory.value.trim()) {
-      cat = await productCategoryService.createCategory({ name: editProdCategory.value.trim() });
+    const requestedCategory = editProdCategory.value.trim();
+    if (categories.value.length === 0) {
+      try {
+        const catsData = await productCategoryService.getCategories({ activeOnly: true });
+        categories.value = catsData || [];
+      } catch (_) {}
+    }
+
+    let cat = categories.value.find(c => c.name.trim().toLowerCase() === requestedCategory.toLowerCase());
+    if (!cat && requestedCategory) {
+      cat = await productCategoryService.createCategory({ name: requestedCategory });
       if (cat) {
         categories.value.push(cat);
       }
@@ -2272,6 +2275,7 @@ const handleEditProduct = async () => {
       barcode: editProdBarcode.value && editProdBarcode.value.trim() ? editProdBarcode.value.trim() : null,
       sku: editingProduct.value.sku || `SKU-${Date.now().toString().slice(-6)}`,
       categoryId: cat?.id,
+      categoryName: requestedCategory || undefined,
       costPrice: costNum,
       sellingPrice: priceNum,
       reorderLevel: minStockNum,
@@ -2303,7 +2307,8 @@ const handleEditProduct = async () => {
           ...existingProduct,
           name: updatedVm.name,
           barcode: updatedVm.barcode || '',
-          category: updatedVm.categoryName || 'General',
+          category: updatedVm.categoryName || editProdCategory.value || 'General',
+          categoryName: updatedVm.categoryName || editProdCategory.value || 'General',
           cost: Number(updatedVm.costPrice) || 0,
           price: Number(updatedVm.sellingPrice) || 0,
           minStock: updatedVm.reorderLevel != null ? Number(updatedVm.reorderLevel) : 0,
@@ -2326,7 +2331,8 @@ const handleEditProduct = async () => {
           ...existingProduct,
           name: updatedVm.name,
           barcode: updatedVm.barcode || '',
-          category: updatedVm.categoryName || 'General',
+          category: updatedVm.categoryName || editProdCategory.value || 'General',
+          categoryName: updatedVm.categoryName || editProdCategory.value || 'General',
           cost: Number(updatedVm.costPrice) || 0,
           price: Number(updatedVm.sellingPrice) || 0,
           minStock: updatedReorder,
@@ -2339,6 +2345,7 @@ const handleEditProduct = async () => {
           unitOfMeasure: updatedVm.unitOfMeasure || updatedVm.UnitOfMeasure || editProdUnitOfMeasure.value,
           expiryDate: formatDateForInput(updatedVm.expiryDate || editProdExpiryDate.value) || undefined
         };
+        vm.persistProductsCache(selectedLocationFilter.value || undefined).catch(() => {});
       }
     }
 

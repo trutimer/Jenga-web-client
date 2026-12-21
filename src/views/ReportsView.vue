@@ -1083,13 +1083,13 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRouter, onBeforeRouteLeave } from 'vue-router';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { formatCurrency } from '../models/mockData';
 import { showToast } from '../services/toastService';
 import { api } from '../services/api';
 import JengaLoader from '../components/common/JengaLoader.vue';
-import type { Transaction, StockMovement, ExpenseOperationsReportResponse, ExpenseOperationItem } from '../models/types';
+import type { Transaction, CartItem, StockMovement, ExpenseOperationsReportResponse, ExpenseOperationItem } from '../models/types';
 import { 
   TrendingUp, 
   TrendingDown,
@@ -1130,6 +1130,34 @@ const getTodayString = () => {
   return `${year}-${month}-${day}`;
 };
 
+const REPORTS_FILTER_STORAGE_KEY = 'jenga_reports_saved_filters';
+const LAST_RECEIPT_TXN_STORAGE_KEY = 'jenga_last_receipt_txn';
+
+interface SavedReportsFilterState {
+  reportCategory: 'sales' | 'inventory' | 'suppliers' | 'expenses';
+  exportFormat: 'PDF' | 'EXCEL' | 'CSV';
+  fromDate: string;
+  toDate: string;
+  statusFilter: 'ALL' | 'PAID' | 'UNPAID' | 'VOID' | 'PARTIALLY_PAID';
+  searchQuery: string;
+  reportType: 'sales' | 'payments' | 'audit';
+  inventoryReportType: 'all' | 'restock';
+  movementTypeFilter: string;
+  expenseSourceFilter: 'ALL' | 'CASH_MOVEMENT' | 'DIRECT' | 'LOSSES';
+  expenseAccountFilter: string;
+  expenseSearchQuery: string;
+  inventoryCurrentPage: number;
+  restockCurrentPage: number;
+  expenseCurrentPage: number;
+}
+
+const VALID_CATEGORIES = new Set(['sales', 'inventory', 'suppliers', 'expenses']);
+const VALID_EXPORT_FORMATS = new Set(['PDF', 'EXCEL', 'CSV']);
+const VALID_STATUS_FILTERS = new Set(['ALL', 'PAID', 'UNPAID', 'VOID', 'PARTIALLY_PAID']);
+const VALID_SALES_TYPES = new Set(['sales', 'payments', 'audit']);
+const VALID_INVENTORY_TYPES = new Set(['all', 'restock']);
+const VALID_EXPENSE_SOURCES = new Set(['ALL', 'CASH_MOVEMENT', 'DIRECT', 'LOSSES']);
+
 // Active Filters state
 const reportCategory = ref<'sales' | 'inventory' | 'suppliers' | 'expenses'>('sales');
 const exportFormat = ref<'PDF' | 'EXCEL' | 'CSV'>('PDF');
@@ -1158,6 +1186,97 @@ const expenseAccountFilter = ref<string>('ALL');
 const expenseSearchQuery = ref('');
 const expenseCurrentPage = ref(1);
 const expenseItemsPerPage = 15;
+
+// Inventory report pagination (15 items per page)
+const inventoryCurrentPage = ref(1);
+const inventoryItemsPerPage = 15;
+const restockCurrentPage = ref(1);
+const restockItemsPerPage = 15;
+
+const saveReportsFilterState = () => {
+  try {
+    const state: SavedReportsFilterState = {
+      reportCategory: reportCategory.value,
+      exportFormat: exportFormat.value,
+      fromDate: fromDate.value,
+      toDate: toDate.value,
+      statusFilter: statusFilter.value,
+      searchQuery: searchQuery.value,
+      reportType: reportType.value,
+      inventoryReportType: inventoryReportType.value,
+      movementTypeFilter: movementTypeFilter.value,
+      expenseSourceFilter: expenseSourceFilter.value,
+      expenseAccountFilter: expenseAccountFilter.value,
+      expenseSearchQuery: expenseSearchQuery.value,
+      inventoryCurrentPage: inventoryCurrentPage.value,
+      restockCurrentPage: restockCurrentPage.value,
+      expenseCurrentPage: expenseCurrentPage.value
+    };
+    sessionStorage.setItem(REPORTS_FILTER_STORAGE_KEY, JSON.stringify(state));
+  } catch (_) {}
+};
+
+const clearSavedReportsFilterState = () => {
+  try {
+    sessionStorage.removeItem(REPORTS_FILTER_STORAGE_KEY);
+  } catch (_) {}
+};
+
+const restoreReportsFilterState = () => {
+  try {
+    const raw = sessionStorage.getItem(REPORTS_FILTER_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw) as Partial<SavedReportsFilterState>;
+    if (saved.reportCategory && VALID_CATEGORIES.has(saved.reportCategory)) {
+      reportCategory.value = saved.reportCategory;
+    }
+    if (saved.exportFormat && VALID_EXPORT_FORMATS.has(saved.exportFormat)) {
+      exportFormat.value = saved.exportFormat;
+    }
+    if (typeof saved.fromDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved.fromDate)) {
+      fromDate.value = saved.fromDate;
+    }
+    if (typeof saved.toDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved.toDate)) {
+      toDate.value = saved.toDate;
+    }
+    if (saved.statusFilter && VALID_STATUS_FILTERS.has(saved.statusFilter)) {
+      statusFilter.value = saved.statusFilter;
+    }
+    if (typeof saved.searchQuery === 'string') {
+      searchQuery.value = saved.searchQuery;
+    }
+    if (saved.reportType && VALID_SALES_TYPES.has(saved.reportType)) {
+      reportType.value = saved.reportType;
+    }
+    if (saved.inventoryReportType && VALID_INVENTORY_TYPES.has(saved.inventoryReportType)) {
+      inventoryReportType.value = saved.inventoryReportType;
+    }
+    if (typeof saved.movementTypeFilter === 'string') {
+      movementTypeFilter.value = saved.movementTypeFilter;
+    }
+    if (saved.expenseSourceFilter && VALID_EXPENSE_SOURCES.has(saved.expenseSourceFilter)) {
+      expenseSourceFilter.value = saved.expenseSourceFilter;
+    }
+    if (typeof saved.expenseAccountFilter === 'string') {
+      expenseAccountFilter.value = saved.expenseAccountFilter;
+    }
+    if (typeof saved.expenseSearchQuery === 'string') {
+      expenseSearchQuery.value = saved.expenseSearchQuery;
+    }
+    if (typeof saved.inventoryCurrentPage === 'number' && saved.inventoryCurrentPage > 0) {
+      inventoryCurrentPage.value = saved.inventoryCurrentPage;
+    }
+    if (typeof saved.restockCurrentPage === 'number' && saved.restockCurrentPage > 0) {
+      restockCurrentPage.value = saved.restockCurrentPage;
+    }
+    if (typeof saved.expenseCurrentPage === 'number' && saved.expenseCurrentPage > 0) {
+      expenseCurrentPage.value = saved.expenseCurrentPage;
+    }
+  } catch (_) {}
+};
+
+// Restore saved filters synchronously if returning from receipt preview
+restoreReportsFilterState();
 
 const isReportLoading = computed(() => {
   if (reportCategory.value === 'sales') {
@@ -1236,10 +1355,15 @@ const fetchExpenseOperations = async () => {
     params.append('storeBranchId', branchId);
   }
   isLoadingExpenses.value = true;
-  expenseAccountFilter.value = 'ALL';
   try {
     const res = await api.get<ExpenseOperationsReportResponse>(`/api/financial-reports/expenses?${params.toString()}`);
     expenseReport.value = res || null;
+    if (expenseAccountFilter.value !== 'ALL') {
+      const accountStillExists = (res?.accountBreakdown || []).some(a => a.accountId === expenseAccountFilter.value);
+      if (!accountStillExists) {
+        expenseAccountFilter.value = 'ALL';
+      }
+    }
   } catch (err) {
     console.error('Failed to fetch expense operations report:', err);
     expenseReport.value = null;
@@ -1393,10 +1517,12 @@ const getMovementTypeBadgeClass = (type: string) => {
   return 'bg-primary/10 text-primary border-primary/20';
 };
 
-const applyFilters = () => {
-  inventoryCurrentPage.value = 1;
-  restockCurrentPage.value = 1;
-  expenseCurrentPage.value = 1;
+const applyFilters = (resetPages: boolean | Event = true) => {
+  if (resetPages !== false) {
+    inventoryCurrentPage.value = 1;
+    restockCurrentPage.value = 1;
+    expenseCurrentPage.value = 1;
+  }
   if (reportCategory.value === 'sales') {
     vm.fetchSalesHistory(fromDate.value, toDate.value);
   } else if (reportCategory.value === 'inventory') {
@@ -1413,7 +1539,15 @@ const applyFilters = () => {
 };
 
 onMounted(() => {
-  applyFilters();
+  applyFilters(false);
+});
+
+onBeforeRouteLeave((to) => {
+  if (to.path === '/receipt') {
+    saveReportsFilterState();
+  } else {
+    clearSavedReportsFilterState();
+  }
 });
 
 watch(reportCategory, () => {
@@ -1500,27 +1634,46 @@ const totalVoided = computed(() => {
     .reduce((acc, t) => acc + Math.abs(t.total), 0);
 });
 
+const getItemUnitCost = (item: CartItem) => {
+  let unitCost = item.product?.cost || 0;
+  if (!unitCost && item.product?.id) {
+    const found = vm.products.value.find(p => p.id === item.product.id);
+    if (found && found.cost) {
+      const factor = found.conversionFactor && found.conversionFactor > 1 ? found.conversionFactor : 1;
+      unitCost = (!item.isWholesale && factor > 1) ? (found.cost / factor) : found.cost;
+    }
+  }
+  if (!unitCost && item.product?.wholesalePrice) {
+    const factor = item.product.conversionFactor && item.product.conversionFactor > 1 ? item.product.conversionFactor : 1;
+    unitCost = (!item.isWholesale && factor > 1) ? (item.product.wholesalePrice / factor) : item.product.wholesalePrice;
+  }
+  if (!unitCost && item.product?.price) {
+    // Estimated Cost of Goods Sold (70% of selling price) if item cost is unpopulated
+    unitCost = item.product.price * 0.70;
+  }
+  return unitCost;
+};
+
+const getItemLineSubtotal = (item: CartItem) => {
+  if (item.subtotal != null) return Number(item.subtotal) || 0;
+  const unitPrice = Number(item.product?.price) || 0;
+  const qty = Number(item.quantity) || 0;
+  const discAmt = item.discountAmount != null
+    ? Number(item.discountAmount) || 0
+    : (unitPrice * qty * ((Number(item.discount) || 0) / 100));
+  return Math.max(0, unitPrice * qty - discAmt);
+};
+
+const getItemProfit = (txn: Transaction, item: CartItem) => {
+  const st = (txn.status || '').toUpperCase();
+  if (st === 'VOID' || st === 'REVERSED') return 0;
+  if (typeof item.profit === 'number') return item.profit;
+  return getItemLineSubtotal(item) - (getItemUnitCost(item) * (Number(item.quantity) || 0));
+};
+
 const getTransactionCost = (txn: Transaction) => {
   if (!txn.items || txn.items.length === 0) return Math.max(0, txn.total * 0.70);
-  return txn.items.reduce((sum, item) => {
-    let unitCost = item.product?.cost || 0;
-    if (!unitCost && item.product?.id) {
-      const found = vm.products.value.find(p => p.id === item.product.id);
-      if (found && found.cost) {
-        const factor = found.conversionFactor && found.conversionFactor > 1 ? found.conversionFactor : 1;
-        unitCost = (!item.isWholesale && factor > 1) ? (found.cost / factor) : found.cost;
-      }
-    }
-    if (!unitCost && item.product?.wholesalePrice) {
-      const factor = item.product.conversionFactor && item.product.conversionFactor > 1 ? item.product.conversionFactor : 1;
-      unitCost = (!item.isWholesale && factor > 1) ? (item.product.wholesalePrice / factor) : item.product.wholesalePrice;
-    }
-    if (!unitCost && item.product?.price) {
-      // Estimated Cost of Goods Sold (70% of selling price) if item cost is unpopulated
-      unitCost = item.product.price * 0.70;
-    }
-    return sum + (unitCost * item.quantity);
-  }, 0);
+  return txn.items.reduce((sum, item) => sum + (getItemUnitCost(item) * item.quantity), 0);
 };
 
 const getTransactionProfit = (txn: Transaction) => {
@@ -1550,11 +1703,7 @@ const totalByMethod = (method: string) => {
     .reduce((acc, t) => acc + Math.max(0, t.total), 0);
 };
 
-// Inventory report computed fields & pagination (15 items per page)
-const inventoryCurrentPage = ref(1);
-const inventoryItemsPerPage = 15;
-const restockCurrentPage = ref(1);
-const restockItemsPerPage = 15;
+// Inventory report computed fields
 
 const productsList = computed(() => vm.products.value);
 
@@ -1615,22 +1764,30 @@ const exportToCSV = (headers: string[], rows: any[][], filename: string) => {
   link.click();
 };
 
+const escapeExportHtml = (val: unknown) => {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+};
+
 const exportToExcelHtml = (title: string, metadata: string, kpis: { label: string, value: string }[], headers: string[], rows: any[][], filename: string) => {
   const kpisHtml = kpis.map(k => `
     <td colspan="2" style="background-color: #f8fafc; border: 1px solid #cbd5e1; padding: 10px; text-align: center;">
-      <span style="font-size: 9px; color: #64748b; text-transform: uppercase; font-weight: bold; display: block;">${k.label}</span><br>
-      <span style="font-size: 14px; font-weight: bold; color: #0f172a; font-family: monospace;">${k.value}</span>
+      <span style="font-size: 9px; color: #64748b; text-transform: uppercase; font-weight: bold; display: block;">${escapeExportHtml(k.label)}</span><br>
+      <span style="font-size: 14px; font-weight: bold; color: #0f172a; font-family: monospace;">${escapeExportHtml(k.value)}</span>
     </td>
   `).join('<td style="width: 20px; border: none;"></td>');
 
   const tableHeadersHtml = headers.map(h => `
-    <th style="background-color: #f1f5f9; color: #475569; font-weight: bold; border: 1px solid #cbd5e1; padding: 8px; text-transform: uppercase; font-size: 10px; text-align: left;">${h}</th>
+    <th style="background-color: #f1f5f9; color: #475569; font-weight: bold; border: 1px solid #cbd5e1; padding: 8px; text-transform: uppercase; font-size: 10px; text-align: left;">${escapeExportHtml(h)}</th>
   `).join('');
 
   const tableRowsHtml = rows.map((row, idx) => `
     <tr style="background-color: ${idx % 2 === 0 ? '#ffffff' : '#f8fafc'}">
       ${row.map(val => `
-        <td style="border: 1px solid #e2e8f0; padding: 8px; font-size: 10px; color: #334155;">${val}</td>
+        <td style="border: 1px solid #e2e8f0; padding: 8px; font-size: 10px; color: #334155;">${escapeExportHtml(val)}</td>
       `).join('')}
     </tr>
   `).join('');
@@ -1650,16 +1807,16 @@ const exportToExcelHtml = (title: string, metadata: string, kpis: { label: strin
         </tr>
         <tr>
           <td colspan="4" style="font-size: 10px; color: #64748b;">
-            Store: ${vm.settings.value.name} | TIN: ${vm.settings.value.tin || 'N/A'}<br>
-            Address: ${vm.settings.value.physicalAddress || 'N/A'}
+            Store: ${escapeExportHtml(vm.settings.value.name)} | TIN: ${escapeExportHtml(vm.settings.value.tin || 'N/A')}<br>
+            Address: ${escapeExportHtml(vm.settings.value.physicalAddress || 'N/A')}
           </td>
         </tr>
         <tr style="height: 20px;"><td colspan="4"></td></tr>
         <tr>
-          <td colspan="4" style="font-size: 14px; font-weight: bold; color: #0f172a;">${title}</td>
+          <td colspan="4" style="font-size: 14px; font-weight: bold; color: #0f172a;">${escapeExportHtml(title)}</td>
         </tr>
         <tr>
-          <td colspan="4" style="font-size: 10px; color: #64748b;">${metadata}</td>
+          <td colspan="4" style="font-size: 10px; color: #64748b;">${escapeExportHtml(metadata)}</td>
         </tr>
         <tr style="height: 20px;"><td colspan="4"></td></tr>
       </table>
@@ -1705,40 +1862,43 @@ const exportToPDF = (title: string, metadata: string, kpis: { label: string, val
 
   const kpisHtml = kpis.map(k => `
     <div class="kpi-card">
-      <div class="kpi-label">${k.label}</div>
-      <div class="kpi-value">${k.value}</div>
+      <div class="kpi-label">${escapeExportHtml(k.label)}</div>
+      <div class="kpi-value">${escapeExportHtml(k.value)}</div>
     </div>
   `).join('');
 
-  const tableHeadersHtml = headers.map(h => `<th>${h}</th>`).join('');
+  const tableHeadersHtml = headers.map(h => `<th>${escapeExportHtml(h)}</th>`).join('');
   const tableRowsHtml = rows.map(row => `
     <tr>
-      ${row.map(val => `<td>${val}</td>`).join('')}
+      ${row.map(val => `<td>${escapeExportHtml(val)}</td>`).join('')}
     </tr>
   `).join('');
+
+  const kpiColumns = Math.min(4, Math.max(1, kpis.length));
+  const isWideTable = headers.length > 8;
 
   const html = `
     <html>
       <head>
-        <title>${title}</title>
+        <title>${escapeExportHtml(title)}</title>
         <style>
-          @page { size: A4; margin: 15mm; }
+          @page { size: ${isWideTable ? 'A4 landscape' : 'A4'}; margin: 12mm; }
           body { font-family: 'Inter', system-ui, -apple-system, sans-serif; color: #1e293b; margin: 0; padding: 0; font-size: 11px; line-height: 1.5; }
           .header-container { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #e2e8f0; padding-bottom: 15px; margin-bottom: 20px; }
           .logo-area { font-weight: 900; font-size: 18px; color: #F4511E; letter-spacing: -0.5px; }
           .store-info { text-align: right; font-size: 10px; color: #64748b; line-height: 1.4; }
           .report-title { font-size: 16px; font-weight: 800; text-transform: uppercase; color: #0f172a; margin-top: 0; margin-bottom: 5px; }
-          .report-meta { font-size: 10px; color: #64748b; margin-bottom: 25px; }
+          .report-meta { font-size: 10px; color: #64748b; margin-bottom: 20px; }
           
-          .kpi-container { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 25px; }
-          .kpi-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; }
+          .kpi-container { display: grid; grid-template-columns: repeat(${kpiColumns}, 1fr); gap: 12px; margin-bottom: 20px; }
+          .kpi-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }
           .kpi-label { font-size: 9px; font-weight: bold; text-transform: uppercase; color: #64748b; margin-bottom: 4px; letter-spacing: 0.5px; }
-          .kpi-value { font-size: 15px; font-weight: 800; color: #0f172a; font-family: monospace; }
+          .kpi-value { font-size: 13px; font-weight: 800; color: #0f172a; font-family: monospace; }
           
           table { width: 100%; border-collapse: collapse; margin-top: 10px; page-break-inside: auto; }
           tr { page-break-inside: avoid; page-break-after: auto; }
-          th { background: #f1f5f9; text-align: left; font-weight: bold; color: #475569; border-bottom: 2px solid #cbd5e1; padding: 8px 10px; font-size: 9px; text-transform: uppercase; }
-          td { border-bottom: 1px solid #e2e8f0; padding: 8px 10px; font-size: 10px; color: #334155; }
+          th { background: #f1f5f9; text-align: left; font-weight: bold; color: #475569; border-bottom: 2px solid #cbd5e1; padding: ${isWideTable ? '5px 5px' : '8px 10px'}; font-size: ${isWideTable ? '7.5px' : '9px'}; text-transform: uppercase; overflow-wrap: anywhere; word-break: break-word; }
+          td { border-bottom: 1px solid #e2e8f0; padding: ${isWideTable ? '5px 5px' : '8px 10px'}; font-size: ${isWideTable ? '8px' : '10px'}; color: #334155; overflow-wrap: anywhere; word-break: break-word; }
           tr:nth-child(even) { background-color: #f8fafc; }
           
           .text-right { text-align: right; }
@@ -1746,7 +1906,7 @@ const exportToPDF = (title: string, metadata: string, kpis: { label: string, val
           .font-mono { font-family: monospace; }
           .font-bold { font-weight: bold; }
           
-          .footer { position: fixed; bottom: 0; left: 0; right: 0; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 8px; color: #94a3b8; display: flex; justify-content: space-between; }
+          .footer { position: fixed; bottom: 0; left: 0; right: 0; border-top: 1px solid #e2e8f0; padding-top: 8px; font-size: 8px; color: #94a3b8; display: flex; justify-content: space-between; }
         </style>
       </head>
       <body>
@@ -1754,19 +1914,19 @@ const exportToPDF = (title: string, metadata: string, kpis: { label: string, val
           <div>
             <div class="logo-area">Jenga POS</div>
             <div class="store-info" style="text-align: left; margin-top: 5px;">
-              TIN: ${vm.settings.value.tin || 'N/A'}<br>
-              Tel: ${vm.settings.value.phone || 'N/A'}
+              TIN: ${escapeExportHtml(vm.settings.value.tin || 'N/A')}<br>
+              Tel: ${escapeExportHtml(vm.settings.value.phone || 'N/A')}
             </div>
           </div>
           <div class="store-info">
-            <strong>${vm.settings.value.name}</strong><br>
-            ${vm.settings.value.physicalAddress || 'N/A'}<br>
-            ${vm.settings.value.email || 'N/A'}
+            <strong>${escapeExportHtml(vm.settings.value.name)}</strong><br>
+            ${escapeExportHtml(vm.settings.value.physicalAddress || 'N/A')}<br>
+            ${escapeExportHtml(vm.settings.value.email || 'N/A')}
           </div>
         </div>
 
-        <h1 class="report-title">${title}</h1>
-        <div class="report-meta">${metadata}</div>
+        <h1 class="report-title">${escapeExportHtml(title)}</h1>
+        <div class="report-meta">${escapeExportHtml(metadata)}</div>
 
         <div class="kpi-container">
           ${kpisHtml}
@@ -1808,7 +1968,74 @@ const exportToPDF = (title: string, metadata: string, kpis: { label: string, val
   }, 300);
 };
 
-const handleExportReport = () => {
+const resolveOriginalSaleDetailsMap = async (txns: Transaction[]): Promise<Map<string, Transaction>> => {
+  const byId = new Map<string, Transaction>();
+  for (const t of transactionsHistory.value) {
+    if (t.id) byId.set(t.id, t);
+  }
+
+  const missingIds = Array.from(
+    new Set(
+      txns
+        .filter(t => t.reversedById && (!t.items || t.items.length === 0) && !byId.has(t.reversedById))
+        .map(t => t.reversedById as string)
+    )
+  );
+
+  if (missingIds.length > 0) {
+    const fetched = await Promise.allSettled(
+      missingIds.map(id => api.get<any>(`/api/sales/${id}`))
+    );
+    fetched.forEach((res, idx) => {
+      const origId = missingIds[idx];
+      if (origId && res.status === 'fulfilled' && res.value) {
+        const s = res.value;
+        byId.set(origId, {
+          id: s.id || origId,
+          date: s.createdAt ? String(s.createdAt).slice(0, 10) : '',
+          createdAt: s.createdAt || undefined,
+          cashierId: s.cashierId || undefined,
+          cashierName: s.cashierName || undefined,
+          customerId: s.customerId || undefined,
+          customerName: s.customerName || undefined,
+          customerCode: s.customerCode || undefined,
+          total: Number(s.totalAmount) || 0,
+          subtotal: Number(s.grossAmount ?? s.subtotal ?? s.totalAmount) || 0,
+          discount: Number(s.totalDiscountAmount) || 0,
+          tax: 0,
+          paymentMethod: s.paymentMethod || 'CASH',
+          amountReceived: Number(s.totalAmount) || 0,
+          changeDue: 0,
+          status: s.status || 'VOID',
+          items: (s.items || []).map((item: any) => ({
+            product: {
+              id: item.productId,
+              name: item.productName || 'Product',
+              barcode: item.productBarcode || '',
+              category: 'General',
+              cost: Number(item.unitCost ?? item.costPrice ?? item.cost) || 0,
+              price: Number(item.unitPrice) || 0,
+              conversionFactor: item.conversionFactor ? Number(item.conversionFactor) : undefined,
+              stock: 0,
+              minStock: 10,
+              status: 'In Stock' as const,
+              supplier: '',
+            },
+            quantity: Number(item.quantity) || 1,
+            discount: Number(item.discountPercent) || 0,
+            subtotal: item.subtotal != null ? Number(item.subtotal) : undefined,
+            profit: item.profit != null ? Number(item.profit) : undefined,
+            isWholesale: Boolean(item.isWholesale ?? item.wholesale),
+          }))
+        });
+      }
+    });
+  }
+
+  return byId;
+};
+
+const handleExportReport = async () => {
   let title = '';
   let metadata = '';
   let filename = '';
@@ -1820,26 +2047,86 @@ const handleExportReport = () => {
   const dateStr = new Date().toISOString().split('T')[0];
 
   if (reportCategory.value === 'sales') {
+    const actor = vm.user.value || localStorage.getItem('cashierName') || 'Admin';
+    const branchName = vm.activeBranchName.value || localStorage.getItem('branchName') || '';
+    const branchLabel = branchName ? `Branch: ${branchName} | ` : '';
     title = 'Sales Operations Report';
     const dateRangeStr = (fromDate.value || toDate.value) 
       ? `Date Range: ${fromDate.value || 'Start'} to ${toDate.value || 'Today'}` 
       : 'All Time';
-    metadata = `${dateRangeStr} | Generated by Sarah K.`;
+    metadata = `${branchLabel}${dateRangeStr} | Generated by ${actor}`;
     filename = `JENGA-SALES-OPERATIONS-REPORT-${dateStr}`;
 
-    headers = ['Reference No.', 'Cashier', 'Customer', 'Timestamp', 'Payment Method', 'Invoice Sum', 'Profit / Loss', 'Discount', 'Ref Code', 'Status'];
-    rows = resolvedHistory.value.map(t => [
-      t.id,
-      t.cashierName || 'N/A',
-      t.customerName ? `${t.customerName} (${t.customerCode || ''})` : 'Walk-in Customer',
-      t.date,
-      t.paymentMethod,
-      formatCurrency(t.total, currency.value),
-      (getTransactionProfit(t) >= 0 ? '+' : '') + formatCurrency(getTransactionProfit(t), currency.value),
-      `-${formatCurrency(t.discount, currency.value)}`,
-      t.refCode || 'N/A',
-      (t.status || 'PAID').toUpperCase()
-    ]);
+    const salesById = await resolveOriginalSaleDetailsMap(resolvedHistory.value);
+
+    headers = ['Transaction Ref', 'Product Sold', 'Qty', 'Unit Price', 'Line Total', 'Profit / Loss', 'Cashier (Sold By)', 'Customer', 'Timestamp', 'Payment Method', 'Status'];
+    rows = resolvedHistory.value.flatMap(t => {
+      const statusStr = (t.status || 'PAID').toUpperCase();
+      const isVoid = statusStr === 'VOID' || statusStr === 'REVERSED';
+      const isReversalEntry = Boolean(t.reversedById);
+      const origSale = t.reversedById ? salesById.get(t.reversedById) : undefined;
+      const effectiveItems = (t.items && t.items.length > 0) ? t.items : (origSale?.items || []);
+
+      const cashierLabel = origSale?.cashierName
+        ? (t.cashierName && t.cashierName !== origSale.cashierName
+            ? `${origSale.cashierName} (Rev. by ${t.cashierName})`
+            : origSale.cashierName)
+        : (t.cashierName || 'N/A');
+
+      const custName = t.customerName || origSale?.customerName;
+      const custCode = t.customerCode || origSale?.customerCode;
+      const customerLabel = custName ? `${custName}${custCode ? ` (${custCode})` : ''}` : 'Walk-in Customer';
+      const timestampLabel = t.createdAt ? formatDateTime(t.createdAt) : t.date;
+      const statusDisplay = isReversalEntry ? 'VOID (REVERSAL)' : statusStr;
+
+      if (effectiveItems.length === 0) {
+        const txnProfit = getTransactionProfit(t);
+        const fallbackItemLabel = isReversalEntry && t.reversedById
+          ? `Reversed Sale #${t.reversedById.slice(0, 8).toUpperCase()}`
+          : (isVoid ? 'Voided Sale (No Item Details)' : 'Transaction Summary');
+        return [[
+          t.id,
+          fallbackItemLabel,
+          '-',
+          '-',
+          formatCurrency(t.total, currency.value),
+          isVoid ? formatCurrency(0, currency.value) : `${txnProfit >= 0 ? '+' : ''}${formatCurrency(txnProfit, currency.value)}`,
+          cashierLabel,
+          customerLabel,
+          timestampLabel,
+          t.paymentMethod,
+          statusDisplay
+        ]];
+      }
+
+      return effectiveItems.map(item => {
+        const baseName = item.product?.name
+          ? (item.isWholesale ? `${item.product.name} (Wholesale)` : item.product.name)
+          : 'Product';
+        const productName = isReversalEntry ? `${baseName} (Reversal)` : baseName;
+        const qtyDisplay = isReversalEntry ? -Math.abs(Number(item.quantity) || 0) : item.quantity;
+        const unitPrice = Number(item.product?.price) || 0;
+        const lineSubtotal = getItemLineSubtotal(item);
+        const lineTotalDisplay = isReversalEntry
+          ? `-${formatCurrency(lineSubtotal, currency.value)}`
+          : formatCurrency(lineSubtotal, currency.value);
+        const itemProfit = getItemProfit(t, item);
+
+        return [
+          t.id,
+          productName,
+          qtyDisplay,
+          formatCurrency(unitPrice, currency.value),
+          lineTotalDisplay,
+          isVoid ? formatCurrency(0, currency.value) : `${itemProfit >= 0 ? '+' : ''}${formatCurrency(itemProfit, currency.value)}`,
+          cashierLabel,
+          customerLabel,
+          timestampLabel,
+          t.paymentMethod,
+          statusDisplay
+        ];
+      });
+    });
 
     kpis = [
       { label: 'Realized Revenue (Paid)', value: formatCurrency(totalInvoiced.value, currency.value) },
@@ -1958,8 +2245,13 @@ const handleExportReport = () => {
   }
 };
 
-const handleRowClick = (txn: any) => {
+const handleRowClick = (txn: Transaction) => {
+  if (!txn) return;
+  saveReportsFilterState();
   vm.lastTransaction.value = txn;
+  try {
+    sessionStorage.setItem(LAST_RECEIPT_TXN_STORAGE_KEY, JSON.stringify(txn));
+  } catch (_) {}
   router.push('/receipt');
 };
 </script>

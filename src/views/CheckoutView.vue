@@ -359,8 +359,7 @@
               <span class="absolute left-3 top-1/2 -translate-y-1/2 text-sm sm:text-base font-bold text-on-surface-variant">
                 {{ currency === 'TZS' ? 'TZS' : currency === 'USD' ? '$' : '€' }}
               </span>
-              <input 
-                type="number"
+              <MoneyInput 
                 :disabled="paymentMethod !== 'Cash'"
                 v-model="customCashInput"
                 :placeholder="formatCurrencyWithoutSymbol(total, currency)"
@@ -480,8 +479,7 @@
       </div>
       <div class="space-y-2">
         <label class="text-[11px] font-mono font-bold text-on-surface-variant uppercase tracking-wider">{{ $t('checkout.openingCashFloat', { currency }) }}</label>
-        <input 
-          type="number" 
+        <MoneyInput 
           v-model="openingCashInput"
           :placeholder="$t('checkout.openingCashPlaceholder')"
           class="w-full bg-surface-container border border-outline-variant rounded-lg p-3.5 text-lg text-on-surface focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all font-mono text-center font-black shadow-inner"
@@ -627,9 +625,9 @@
           {{ tempLineDiscountType === 'PERCENTAGE' ? 'Discount Percentage (%)' : `Discount Amount (${currency} per unit)` }}
         </label>
         <div class="relative">
-          <input
-            type="number"
+          <MoneyInput
             v-model.number="tempLineDiscountValue"
+            :enabled="tempLineDiscountType !== 'PERCENTAGE'"
             :min="0"
             :max="tempLineDiscountType === 'PERCENTAGE' ? 100 : getItemPrice(selectedCartItemForDiscount)"
             step="any"
@@ -754,9 +752,9 @@
           {{ tempCartDiscountType === 'PERCENTAGE' ? 'Cart Discount (%)' : `Cart Discount Amount (${currency})` }}
         </label>
         <div class="relative">
-          <input
-            type="number"
+          <MoneyInput
             v-model.number="tempCartDiscountValue"
+            :enabled="tempCartDiscountType !== 'PERCENTAGE'"
             :min="0"
             :max="tempCartDiscountType === 'PERCENTAGE' ? 100 : subtotalAfterLineDiscounts"
             step="any"
@@ -1004,6 +1002,7 @@ import { useBarcodeScanner, playPOSSound } from '../composables/useBarcodeScanne
 import type { Product, CartItem, Transaction, Customer, AppUser } from '../models/types';
 import { formatCurrency, formatCurrencyWithoutSymbol } from '../models/mockData';
 import Modal from '../components/common/Modal.vue';
+import MoneyInput from '../components/common/MoneyInput.vue';
 import { t } from '../i18n';
 import { 
   Trash2, 

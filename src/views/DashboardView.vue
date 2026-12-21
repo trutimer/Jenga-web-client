@@ -1534,9 +1534,8 @@
             <label class="text-xs font-bold font-mono text-on-surface-variant block mb-1">
               {{ $t('dashboard2.amountLabel', { currency: currency }) }}
             </label>
-            <input 
+            <MoneyInput 
               v-model.number="paymentForm.amount"
-              type="number"
               min="1"
               step="any"
               required
@@ -1635,9 +1634,8 @@
             <label class="text-xs font-bold font-mono text-on-surface-variant block mb-1">
               {{ $t('dashboard2.amountLabel', { currency: currency }) }}
             </label>
-            <input 
+            <MoneyInput 
               v-model.number="movementForm.amount"
-              type="number"
               min="1"
               step="any"
               required
@@ -2007,8 +2005,7 @@
           <label class="text-xs font-bold text-on-surface-variant uppercase tracking-wider">{{ $t('suppliers.paymentAmountRequired', { currency }) }}</label>
           <div class="relative">
             <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold font-mono text-on-surface-variant/50">{{ currency }}</span>
-            <input
-              type="number"
+            <MoneyInput
               step="0.01"
               min="0.01"
               :max="selectedSupplierForPay.balance"
@@ -2492,6 +2489,7 @@ import { useAppTour, registerTabChangeHandler, unregisterTabChangeHandler } from
 import { websocketService } from '../services/websocketService';
 import { isElectron } from '../services/offlineSalesService';
 import { useAnimatedNumber, useAnimatedCurrency } from '../utils/useAnimatedNumber';
+import MoneyInput from '../components/common/MoneyInput.vue';
 import {
   Activity,
   Banknote,

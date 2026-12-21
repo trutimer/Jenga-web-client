@@ -395,8 +395,7 @@
             <label class="text-xs font-bold text-on-surface-variant uppercase tracking-wider">{{ $t('suppliers.balanceWithCurrency', { currency: 'TZS' }) }}</label>
             <div class="relative">
               <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold font-mono text-on-surface-variant/50">TZS</span>
-              <input
-                type="number"
+              <MoneyInput
                 step="0.01"
                 min="0"
                 v-model="newBalance"
@@ -781,8 +780,7 @@
             <label class="text-xs font-bold text-on-surface-variant uppercase tracking-wider">{{ $t('suppliers.balanceWithCurrency', { currency: 'TZS' }) }}</label>
             <div class="relative">
               <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold font-mono text-on-surface-variant/50">TZS</span>
-              <input
-                type="number"
+              <MoneyInput
                 step="0.01"
                 min="0"
                 v-model="editBalance"
@@ -837,8 +835,7 @@
           <label class="text-xs font-bold text-on-surface-variant uppercase tracking-wider">{{ $t('suppliers.paymentAmountRequired', { currency: 'TZS' }) }}</label>
           <div class="relative">
             <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold font-mono text-on-surface-variant/50">TZS</span>
-            <input
-              type="number"
+            <MoneyInput
               step="0.01"
               min="0.01"
               :max="selectedSupplierForPay.balance"
@@ -1010,6 +1007,7 @@ import type { Supplier } from '../models/types';
 import Modal from '../components/common/Modal.vue';
 import Toast from '../components/common/Toast.vue';
 import JengaLoader from '../components/common/JengaLoader.vue';
+import MoneyInput from '../components/common/MoneyInput.vue';
 import { api } from '../services/api';
 import { t } from '../i18n';
 import { 

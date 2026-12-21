@@ -520,8 +520,7 @@
           </div>
           <div>
             <label class="block text-xs font-mono font-bold text-on-surface-variant uppercase mb-1">{{ $t('customers.creditLimitRequired', { currency: 'TZS' }) }}</label>
-            <input 
-              type="number"
+            <MoneyInput 
               v-model.number="customerForm.creditLimit"
               @input="validateField('creditLimit')"
               @blur="validateField('creditLimit')"
@@ -611,8 +610,7 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label class="block text-xs font-mono font-bold text-on-surface-variant uppercase mb-1">{{ $t('customers.amountRequired', { currency: 'TZS' }) }}</label>
-            <input 
-              type="number"
+            <MoneyInput 
               v-model.number="paymentForm.amount"
               required
               min="0.01"
@@ -1015,6 +1013,7 @@ import {
 } from 'lucide-vue-next';
 import Toast from '../components/common/Toast.vue';
 import Modal from '../components/common/Modal.vue';
+import MoneyInput from '../components/common/MoneyInput.vue';
 import { customerService } from '../services/customerService';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { generateInvoicePdf } from '../utils/invoicePdfGenerator';

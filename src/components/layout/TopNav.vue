@@ -194,6 +194,28 @@
               </div>
             </button>
 
+            <!-- Warehouses & Logistics Module -->
+            <button 
+              v-if="canAccessWarehousesModule"
+              @click="navigateToModule('/warehouses')"
+              class="flex flex-col gap-1 p-3 rounded-xl border transition-colors text-left group cursor-pointer"
+              :class="currentView.startsWith('warehouses') ? 'border-primary bg-primary-container/20' : 'border-outline-variant/60 bg-surface-container-lowest hover:border-primary'"
+            >
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-on-surface group-hover:text-primary transition-colors flex items-center gap-1.5">
+                  <Warehouse class="w-3.5 h-3.5 text-primary" />
+                  {{ $t('sidebar.warehouses') }}
+                </span>
+              </div>
+              <div class="flex flex-wrap gap-1 mt-1">
+                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-surface-container-high text-on-surface-variant">{{ $t('common.view').toUpperCase() }}</span>
+                <span v-if="vm.hasPermission('location:create')" class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-primary-container/40 text-primary">{{ $t('common.add').toUpperCase() }}</span>
+                <span v-if="vm.hasPermission('stock_transfer:create')" class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800">TRANSFER</span>
+                <span v-if="vm.hasPermission('stock_transfer:confirm')" class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800">RECEIVE</span>
+                <span v-if="vm.hasPermission('inventory:consume')" class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-purple-100 text-purple-800">CONSUME</span>
+              </div>
+            </button>
+
             <!-- Finance Module -->
             <button 
               v-if="vm.hasPermission('finance:view')"
@@ -596,7 +618,8 @@ import {
   Loader2,
   HelpCircle,
   Globe,
-  ShieldCheck
+  ShieldCheck,
+  Warehouse
 } from 'lucide-vue-next';
 
 defineProps<{
@@ -772,6 +795,24 @@ const canAccessDevicesModule = computed(() => {
     vm.hasPermission('devices:deactivate') ||
     vm.hasPermission('device:view') ||
     vm.hasPermission('device:manage')
+  );
+});
+
+const canAccessWarehousesModule = computed(() => {
+  const role = vm.userRole.value || localStorage.getItem('cashierRole');
+  return (
+    role === 'ADMIN' ||
+    role === 'SUPER_ADMIN' ||
+    vm.hasPermission('warehouses:view') ||
+    vm.hasPermission('location:view') ||
+    vm.hasPermission('location:create') ||
+    vm.hasPermission('location:edit') ||
+    vm.hasPermission('location:delete') ||
+    vm.hasPermission('stock_transfer:view') ||
+    vm.hasPermission('stock_transfer:create') ||
+    vm.hasPermission('stock_transfer:confirm') ||
+    vm.hasPermission('stock_transfer:cancel') ||
+    vm.hasPermission('inventory:consume')
   );
 });
 

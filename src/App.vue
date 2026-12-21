@@ -160,8 +160,7 @@
 
       <div class="space-y-2">
         <label class="text-[11px] font-mono font-bold text-on-surface-variant uppercase tracking-wider">{{ $t('checkout.actualCashCount', { currency: settings.currency }) }}</label>
-        <input 
-          type="number" 
+        <MoneyInput 
           v-model="actualCashInput"
           :placeholder="$t('checkout.enterCountedAmount')"
           class="w-full bg-surface-container border border-outline-variant rounded-lg p-3.5 text-lg text-on-surface focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all font-mono text-center font-black shadow-inner"
@@ -308,6 +307,7 @@ import { useRoute } from 'vue-router';
 import Sidebar from './components/layout/Sidebar.vue';
 import TopNav from './components/layout/TopNav.vue';
 import Modal from './components/common/Modal.vue';
+import MoneyInput from './components/common/MoneyInput.vue';
 import TwoFactorPromptModal from './components/common/TwoFactorPromptModal.vue';
 import CashierApprovalsModal from './components/cashier/CashierApprovalsModal.vue';
 import { t } from './i18n';

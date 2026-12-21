@@ -584,6 +584,7 @@
                 </span>
               </div>
               <button
+                v-if="canTransferStock"
                 @click="router.push({ path: '/warehouses', query: { tab: 'transfers' } })"
                 class="px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer border border-primary/20"
               >
@@ -633,6 +634,7 @@
               <span>{{ $t('productDetail.viewInPos') }}</span>
             </button>
             <button 
+              v-if="canTransferStock"
               @click="router.push({ path: '/warehouses', query: { tab: 'transfers' } })"
               class="py-2.5 px-3 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-outline-variant/60"
             >
@@ -1182,8 +1184,7 @@
                 Branch Override Active
               </span>
             </div>
-            <input 
-              type="number"
+            <MoneyInput 
               v-model="editForm.price"
               class="w-full p-2.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface font-mono font-bold text-xs outline-none focus:border-primary"
             />
@@ -1192,8 +1193,7 @@
           <!-- Cost Price -->
           <div class="space-y-1.5">
             <label class="font-bold text-on-surface">{{ $t('inventory.buyCostWhole', { currency }) }}</label>
-            <input 
-              type="number"
+            <MoneyInput 
               v-model="editForm.cost"
               class="w-full p-2.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface font-mono font-bold text-xs outline-none focus:border-primary"
             />
@@ -1202,8 +1202,7 @@
           <!-- Wholesale Price -->
           <div class="space-y-1.5">
             <label class="font-bold text-on-surface">{{ $t('inventory.wholesalePrice', { currency }) }}</label>
-            <input 
-              type="number"
+            <MoneyInput 
               v-model="editForm.wholesalePrice"
               class="w-full p-2.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface font-mono font-bold text-xs outline-none focus:border-primary"
             />
@@ -1549,9 +1548,9 @@
             {{ productDiscountForm.discountType === 'PERCENTAGE' ? 'Discount Rate (%) *' : `Discount Amount (${currency}) *` }}
           </label>
           <div class="relative">
-            <input
-              type="number"
+            <MoneyInput
               v-model.number="productDiscountForm.discountRate"
+              :enabled="productDiscountForm.discountType !== 'PERCENTAGE'"
               :min="0"
               :max="productDiscountForm.discountType === 'PERCENTAGE' ? 100 : product.price"
               step="any"
@@ -1664,8 +1663,7 @@
         <!-- Retail Selling Price -->
         <div class="space-y-1.5">
           <label class="font-bold text-on-surface">Branch Retail Selling Price ({{ currency }}) *</label>
-          <input
-            type="number"
+          <MoneyInput
             v-model.number="branchPriceForm.retailPrice"
             :min="0"
             step="any"
@@ -1676,8 +1674,7 @@
         <!-- Wholesale Price -->
         <div class="space-y-1.5">
           <label class="font-bold text-on-surface">Branch Wholesale Price ({{ currency }}) (Optional)</label>
-          <input
-            type="number"
+          <MoneyInput
             v-model.number="branchPriceForm.wholesalePrice"
             :min="0"
             step="any"
@@ -1725,6 +1722,7 @@ import { branchPricingService, type ProductDiscountPayload } from '../services/b
 import Modal from '../components/common/Modal.vue';
 import JengaLoader from '../components/common/JengaLoader.vue';
 import AnimatedNumber from '../components/common/AnimatedNumber.vue';
+import MoneyInput from '../components/common/MoneyInput.vue';
 import StockAdjustmentPendingCard from '../components/inventory/StockAdjustmentPendingCard.vue';
 import {
   isPendingApprovalResponse,
@@ -2140,6 +2138,7 @@ const fetchData = async () => {
           name: prodApiData.name,
           barcode: prodApiData.barcode || '',
           category: prodApiData.categoryName || prodApiData.category || 'General',
+          categoryName: prodApiData.categoryName || prodApiData.category || 'General',
           cost: Number(prodApiData.costPrice || prodApiData.cost) || 0,
           price: Number(prodApiData.sellingPrice || prodApiData.price) || 0,
           stock: Number(prodApiData.stock) || 0,
@@ -2471,7 +2470,7 @@ const openEditModal = () => {
     minStock: String(p.minStock ?? ''),
     barcode: p.barcode || '',
     wholesaleBarcode: p.wholesaleBarcode || '',
-    category: p.category || '',
+    category: p.categoryName || p.category || '',
     unitOfMeasure: p.unitOfMeasure || 'PCS',
     conversionFactor: p.conversionFactor ? String(p.conversionFactor) : '',
     expiryDate: p.expiryDate ? p.expiryDate.slice(0, 10) : ''
@@ -2485,6 +2484,27 @@ const handleSaveEdit = async () => {
   isSubmitting.value = true;
 
   try {
+    const selectedCategoryName = editForm.value.category.trim() || 'General';
+    if (availableCategories.value.length === 0) {
+      try {
+        const cats = await productCategoryService.getCategories({ activeOnly: true });
+        availableCategories.value = cats || [];
+      } catch (_) {}
+    }
+
+    let matchedCat = availableCategories.value.find(
+      c => c.name.trim().toLowerCase() === selectedCategoryName.toLowerCase()
+    );
+    if (!matchedCat && selectedCategoryName) {
+      try {
+        const createdCat = await productCategoryService.createCategory({ name: selectedCategoryName });
+        if (createdCat) {
+          matchedCat = createdCat;
+          availableCategories.value.push(createdCat);
+        }
+      } catch (_) {}
+    }
+
     const payload: any = {
       id: p.id,
       name: editForm.value.name.trim(),
@@ -2494,7 +2514,8 @@ const handleSaveEdit = async () => {
       stock: p.stock,
       barcode: editForm.value.barcode.trim() || null,
       wholesaleBarcode: editForm.value.wholesaleBarcode.trim() || null,
-      categoryName: editForm.value.category.trim() || 'General',
+      categoryId: matchedCat?.id,
+      categoryName: selectedCategoryName,
       UnitOfMeasure: editForm.value.unitOfMeasure,
       unitOfMeasure: editForm.value.unitOfMeasure,
       expiryDate: editForm.value.expiryDate || undefined,
@@ -2509,6 +2530,7 @@ const handleSaveEdit = async () => {
     }
 
     const updated = await api.put(`/api/products/${p.id}`, payload);
+    const resolvedCategory = updated.categoryName || payload.categoryName;
 
     // Update local product ref
     product.value = {
@@ -2519,7 +2541,8 @@ const handleSaveEdit = async () => {
       minStock: Number(updated.reorderLevel ?? payload.reorderLevel),
       barcode: updated.barcode || payload.barcode || '',
       wholesaleBarcode: updated.wholesaleBarcode || payload.wholesaleBarcode || '',
-      category: updated.categoryName || payload.categoryName,
+      category: resolvedCategory,
+      categoryName: resolvedCategory,
       unitOfMeasure: updated.unitOfMeasure || payload.unitOfMeasure,
       wholesalePrice: updated.wholesalePrice ? Number(updated.wholesalePrice) : undefined,
       conversionFactor: updated.conversionFactor ? Number(updated.conversionFactor) : undefined,
@@ -2563,6 +2586,12 @@ const canViewPendingApprovals = computed(() =>
   vm.userRole.value === 'SUPER_ADMIN' ||
   vm.hasPermission('maker_checker:view') ||
   vm.hasPermission('maker_checker:approve')
+);
+
+const canTransferStock = computed(() =>
+  vm.userRole.value === 'ADMIN' ||
+  vm.userRole.value === 'SUPER_ADMIN' ||
+  vm.hasPermission('stock_transfer:create')
 );
 
 const navigateToPendingApprovals = () => {

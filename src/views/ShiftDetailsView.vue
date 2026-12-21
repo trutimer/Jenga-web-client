@@ -44,7 +44,7 @@
     <div v-else-if="detail" class="flex flex-col gap-8 animate-fade-in">
       
       <!-- KPI Summary Overview Cards Grid -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <!-- Opening Cash -->
         <div class="bg-surface rounded-2xl border border-outline-variant p-4 shadow-sm flex flex-col justify-between">
           <span class="text-xs font-bold text-on-surface-variant uppercase tracking-wider truncate">{{ $t('cashierShifts.openingCash') }}</span>
@@ -70,6 +70,24 @@
         <div class="bg-surface rounded-2xl border border-outline-variant p-4 shadow-sm flex flex-col justify-between">
           <span class="text-xs font-bold text-on-surface-variant uppercase tracking-wider truncate">{{ $t('shiftDetails.expectedCash') }}</span>
           <span class="text-sm sm:text-base lg:text-sm xl:text-base 2xl:text-lg font-black text-on-surface font-mono tracking-tight amount-compact truncate mt-2">{{ formatCurrency(detail.summary.expectedCash) }}</span>
+        </div>
+
+        <!-- Pay Ins -->
+        <div class="bg-surface rounded-2xl border border-outline-variant p-4 shadow-sm flex flex-col justify-between">
+          <div class="flex justify-between items-start gap-1">
+            <span class="text-xs font-bold text-on-surface-variant uppercase tracking-wider truncate">{{ $t('shiftDetails.payIns') }}</span>
+            <span v-if="shiftCashSummary.payInCount > 0" class="text-[10px] font-bold bg-emerald-500/10 text-emerald-600 px-1.5 py-0.5 rounded-full shrink-0">{{ shiftCashSummary.payInCount }}</span>
+          </div>
+          <span class="text-sm sm:text-base lg:text-sm xl:text-base 2xl:text-lg font-black text-emerald-600 font-mono tracking-tight amount-compact truncate mt-2">+{{ formatCurrency(shiftCashSummary.payIns) }}</span>
+        </div>
+
+        <!-- Pay Outs -->
+        <div class="bg-surface rounded-2xl border border-outline-variant p-4 shadow-sm flex flex-col justify-between">
+          <div class="flex justify-between items-start gap-1">
+            <span class="text-xs font-bold text-on-surface-variant uppercase tracking-wider truncate">{{ $t('shiftDetails.payOuts') }}</span>
+            <span v-if="shiftCashSummary.payOutCount > 0" class="text-[10px] font-bold bg-rose-500/10 text-rose-600 px-1.5 py-0.5 rounded-full shrink-0">{{ shiftCashSummary.payOutCount }}</span>
+          </div>
+          <span class="text-sm sm:text-base lg:text-sm xl:text-base 2xl:text-lg font-black text-rose-600 font-mono tracking-tight amount-compact truncate mt-2">-{{ formatCurrency(shiftCashSummary.payOuts) }}</span>
         </div>
 
         <!-- Actual Cash -->
@@ -350,14 +368,14 @@
                 <td class="px-5 py-3.5">
                   <span 
                     class="px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider"
-                    :class="mv.type === 'CASH_IN' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'"
+                    :class="mv.type === 'CASH_IN' || mv.type === 'PAY_IN' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'"
                   >
                     {{ mv.type }}
                   </span>
                 </td>
                 <td class="px-5 py-3.5 text-on-surface text-xs font-medium">{{ mv.reason }}</td>
-                <td class="px-5 py-3.5 text-right font-mono font-bold text-xs" :class="mv.type === 'CASH_IN' ? 'text-emerald-600' : 'text-amber-600'">
-                  {{ mv.type === 'CASH_IN' ? '+' : '-' }}{{ formatCurrency(mv.amount) }}
+                <td class="px-5 py-3.5 text-right font-mono font-bold text-xs" :class="mv.type === 'CASH_IN' || mv.type === 'PAY_IN' ? 'text-emerald-600' : 'text-amber-600'">
+                  {{ mv.type === 'CASH_IN' || mv.type === 'PAY_IN' ? '+' : '-' }}{{ formatCurrency(mv.amount) }}
                 </td>
               </tr>
             </tbody>
@@ -558,6 +576,28 @@ const goBack = () => {
     router.push('/users');
   }
 };
+
+const shiftCashSummary = computed(() => {
+  const movements = detail.value?.cashMovements || [];
+  let payIns = 0;
+  let payOuts = 0;
+  let payInCount = 0;
+  let payOutCount = 0;
+
+  for (const mv of movements) {
+    const type = String(mv.type || '').toUpperCase();
+    const amount = Number(mv.amount) || 0;
+    if (type === 'PAY_IN' || type === 'CASH_IN') {
+      payIns += amount;
+      payInCount++;
+    } else if (type === 'PAY_OUT' || type === 'CASH_OUT') {
+      payOuts += amount;
+      payOutCount++;
+    }
+  }
+
+  return { payIns, payOuts, payInCount, payOutCount };
+});
 
 const paymentStats = computed(() => {
   if (!detail.value || !detail.value.sales) {

@@ -194,7 +194,6 @@
             <input 
               type="date" 
               v-model="startDate" 
-              :min="monthStartStr"
               :max="todayStr"
               @change="handleCustomDateChange"
               class="bg-transparent text-xs font-mono font-semibold text-on-surface outline-none border-0 cursor-pointer"
@@ -205,7 +204,7 @@
             <input 
               type="date" 
               v-model="endDate" 
-              :min="startDate || monthStartStr"
+              :min="startDate || undefined"
               :max="todayStr"
               @change="handleCustomDateChange"
               class="bg-transparent text-xs font-mono font-semibold text-on-surface outline-none border-0 cursor-pointer"
@@ -592,7 +591,6 @@
               <input 
                 type="date" 
                 v-model="poStartDate" 
-                :min="monthStartStr"
                 :max="todayStr"
                 @change="handlePoCustomDateChange"
                 class="bg-transparent text-xs font-mono font-semibold text-on-surface outline-none border-0 cursor-pointer"
@@ -603,7 +601,7 @@
               <input 
                 type="date" 
                 v-model="poEndDate" 
-                :min="poStartDate || monthStartStr"
+                :min="poStartDate || undefined"
                 :max="todayStr"
                 @change="handlePoCustomDateChange"
                 class="bg-transparent text-xs font-mono font-semibold text-on-surface outline-none border-0 cursor-pointer"
@@ -624,6 +622,7 @@
               <option value="PENDING_APPROVAL">Pending Approval</option>
               <option value="APPROVED">Approved</option>
               <option value="PARTIALLY_RECEIVED">Partially Received</option>
+              <option value="PENDING_CANCELLATION">Pending Cancellation</option>
               <option value="RECEIVED">Received</option>
               <option value="REJECTED">Rejected</option>
               <option value="CANCELLED">Cancelled</option>
@@ -1290,7 +1289,7 @@ const todayStr = computed(() => getTodayStr());
 const monthStartStr = computed(() => getMonthStartStr());
 
 const VALID_PRESETS = new Set(['today', 'yesterday', '7days', 'month', 'custom']);
-const VALID_PO_STATUSES = new Set(['ALL', 'DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'PARTIALLY_RECEIVED', 'RECEIVED', 'REJECTED', 'CANCELLED']);
+const VALID_PO_STATUSES = new Set(['ALL', 'DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'PARTIALLY_RECEIVED', 'PENDING_CANCELLATION', 'RECEIVED', 'REJECTED', 'CANCELLED']);
 const VALID_INV_STATUSES = new Set(['ALL', 'COMPLETED', 'PARTIALLY_RETURNED', 'REVERSED']);
 
 const resolveDateRangeForPreset = (preset: string, customStart?: string, customEnd?: string): { start: string; end: string } => {
@@ -1317,10 +1316,8 @@ const resolveDateRangeForPreset = (preset: string, customStart?: string, customE
   if (preset === 'custom') {
     let start = customStart || today;
     let end = customEnd || start || today;
-    if (start < monthStart) start = monthStart;
     if (start > today) start = today;
     if (end > today) end = today;
-    if (end < monthStart) end = monthStart;
     if (start > end) end = start;
     return { start, end };
   }
@@ -2086,6 +2083,7 @@ const getPoStatusBadgeClass = (status: PurchaseOrderStatus) => {
     case 'PENDING_APPROVAL': return 'bg-amber-500/15 text-amber-700 border border-amber-500/30';
     case 'APPROVED': return 'bg-blue-500/15 text-blue-700 border border-blue-500/30';
     case 'PARTIALLY_RECEIVED': return 'bg-purple-500/15 text-purple-700 border border-purple-500/30';
+    case 'PENDING_CANCELLATION': return 'bg-orange-500/15 text-orange-700 border border-orange-500/30';
     case 'RECEIVED': return 'bg-emerald-500/15 text-emerald-700 border border-emerald-500/30';
     case 'REJECTED':
     case 'CANCELLED': return 'bg-error/15 text-error border border-error/30';
@@ -2099,6 +2097,7 @@ const formatPoStatusLabel = (status: PurchaseOrderStatus) => {
     case 'PENDING_APPROVAL': return 'Pending Approval';
     case 'APPROVED': return 'Approved';
     case 'PARTIALLY_RECEIVED': return 'Partially Received';
+    case 'PENDING_CANCELLATION': return 'Pending Cancellation';
     case 'RECEIVED': return 'Received';
     case 'REJECTED': return 'Rejected';
     case 'CANCELLED': return 'Cancelled';

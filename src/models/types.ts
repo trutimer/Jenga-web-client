@@ -424,7 +424,7 @@ export interface CashMovement {
   storeId?: string;
   branchId?: string;
   shiftId?: string;
-  type: 'CASH_IN' | 'CASH_OUT';
+  type: 'CASH_IN' | 'CASH_OUT' | 'PAY_IN' | 'PAY_OUT' | 'CASH_DROP';
   amount: number;
   reason: string;
   performedById?: string;
@@ -932,6 +932,8 @@ export type NotificationType =
   | 'LICENSE_EXPIRATION'
   | 'FRAUD_ALERT'
   | 'CASHIER_ACTIVITY'
+  | 'STOCK_MOVEMENT'
+  | 'STOCK_TRANSFER'
   | 'GENERAL_ANNOUNCEMENT'
   | 'MAKER_CHECKER'
   | 'APPROVAL'
@@ -1192,6 +1194,7 @@ export type PurchaseOrderStatus =
   | 'APPROVED'
   | 'REJECTED'
   | 'PARTIALLY_RECEIVED'
+  | 'PENDING_CANCELLATION'
   | 'RECEIVED'
   | 'CANCELLED';
 
@@ -1206,6 +1209,7 @@ export interface PurchaseOrderItem {
   remainingQuantity: number;
   unitCost: number;
   totalCost: number;
+  remainingAmount?: number;
   isWholesale?: boolean;
   conversionFactor?: number;
   notes?: string;
@@ -1229,6 +1233,7 @@ export interface PurchaseOrder {
   paymentType: PurchasePaymentType;
   totalEstimatedCost: number;
   totalActualCost?: number;
+  remainingUnreceivedAmount?: number;
   expectedDeliveryDate?: string;
   notes?: string;
   createdById?: string;

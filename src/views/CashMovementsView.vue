@@ -78,8 +78,7 @@
 
         <div class="space-y-2">
           <label class="text-xs font-mono font-bold text-on-surface-variant uppercase tracking-wider">{{ $t('cashMovements.amountWithCurrency', { currency: settings.currency }) }}</label>
-          <input 
-            type="number"
+          <MoneyInput 
             v-model="newMovement.amount"
             placeholder="0.00"
             class="w-full bg-surface-container border border-outline-variant rounded-xl p-3.5 text-lg text-on-surface focus:border-primary focus:ring-1 focus:ring-primary outline-none font-mono"
@@ -205,6 +204,7 @@ import { financeService } from '../services/financeService';
 import type { ChartOfAccount } from '../models/types';
 import { t } from '../i18n';
 import Modal from '../components/common/Modal.vue';
+import MoneyInput from '../components/common/MoneyInput.vue';
 import { Plus, X, AlertCircle, Edit2, Trash2 } from 'lucide-vue-next';
 
 const router = useRouter();

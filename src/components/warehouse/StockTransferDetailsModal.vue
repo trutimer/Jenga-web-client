@@ -352,10 +352,18 @@
           <span>Print Gate Pass</span>
         </button>
 
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <!-- Context notice when user has confirm permission but is not logged into destination branch / not admin for warehouse -->
+          <span
+            v-if="!canConfirm && confirmRestrictionReason && (transfer.status === 'IN_TRANSIT' || transfer.status === 'PARTIALLY_RECEIVED') && !isConfirming && !isCancelling"
+            class="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-800 text-[11px] font-semibold"
+          >
+            {{ confirmRestrictionReason }}
+          </span>
+
           <!-- Cancel Transfer Button -->
           <button
-            v-if="(transfer.status === 'IN_TRANSIT' || transfer.status === 'PENDING_APPROVAL') && !isConfirming && !isCancelling"
+            v-if="canCancel && (transfer.status === 'IN_TRANSIT' || transfer.status === 'PENDING_APPROVAL') && !isConfirming && !isCancelling"
             type="button"
             @click="isCancelling = true; errorMessage = ''"
             class="h-9 px-3.5 rounded-xl border border-error/30 text-error hover:bg-error/10 font-bold flex items-center gap-1.5 cursor-pointer transition-all bg-transparent"
@@ -366,7 +374,7 @@
 
           <!-- Confirm Receipt Button -->
           <button
-            v-if="(transfer.status === 'IN_TRANSIT' || transfer.status === 'PARTIALLY_RECEIVED') && !isConfirming && !isCancelling"
+            v-if="canConfirm && (transfer.status === 'IN_TRANSIT' || transfer.status === 'PARTIALLY_RECEIVED') && !isConfirming && !isCancelling"
             type="button"
             @click="initiateReceiptConfirmation"
             class="h-9 px-4 rounded-xl bg-emerald-600 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-xs hover:bg-emerald-700 transition-colors border-0"
@@ -410,10 +418,17 @@ import type {
 } from '../../models/types';
 import { warehouseService } from '../../services/warehouseService';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   isOpen: boolean;
   transfer?: StockTransfer | null;
-}>();
+  canConfirm?: boolean;
+  canCancel?: boolean;
+  confirmRestrictionReason?: string | null;
+}>(), {
+  canConfirm: true,
+  canCancel: true,
+  confirmRestrictionReason: null
+});
 
 const emit = defineEmits<{
   (e: 'close'): void;

@@ -170,29 +170,35 @@
                   <td class="p-3.5 text-center font-mono">
                     <div 
                       class="inline-block py-1.5 px-3 rounded-xl bg-surface-container-low border border-outline-variant/60 font-mono font-bold text-xs text-on-surface select-all cursor-default"
-                      title="Unit cost is set from catalog cost price and cannot be edited"
+                      :title="!item.isWholesale && (item.product.conversionFactor || 1) > 1
+                        ? `Single unit cost (${formatCurrencyWithoutSymbol(item.product.cost || 0, currency)} ÷ ${item.product.conversionFactor})`
+                        : 'Unit cost is set from catalog cost price and cannot be edited'"
                     >
                       {{ formatCurrencyWithoutSymbol(item.unitCost, currency) }}
                     </div>
                     <label class="flex items-center justify-center gap-1 mt-1.5 cursor-pointer">
                       <input 
                         type="checkbox" 
-                        v-model="item.isWholesale" 
+                        :checked="item.isWholesale"
+                        @change="toggleWholesale(item.product.id, ($event.target as HTMLInputElement).checked)"
                         class="w-3 h-3 accent-primary cursor-pointer"
                       />
                       <span class="text-[10px] font-sans font-semibold text-outline">{{ $t('poCart.wholesaleMode') }}</span>
                     </label>
                     <span 
                       v-if="item.product.conversionFactor && item.product.conversionFactor > 1"
-                      class="text-[9px] font-mono font-medium text-primary block mt-0.5"
+                      class="text-[9px] font-mono font-medium block mt-0.5"
+                      :class="item.isWholesale ? 'text-primary' : 'text-outline'"
                     >
-                      1 box = {{ item.product.conversionFactor }} pcs
+                      {{ item.isWholesale
+                        ? `1 box = ${item.product.conversionFactor} pcs`
+                        : `1 box = ${item.product.conversionFactor} pcs • pack ÷ ${item.product.conversionFactor}` }}
                     </span>
                   </td>
 
                   <!-- Line Total -->
                   <td class="p-3.5 text-right font-mono font-black text-sm text-primary select-all">
-                    {{ formatCurrencyWithoutSymbol(item.quantity * item.unitCost, currency) }}
+                    {{ formatCurrencyWithoutSymbol(getItemLineTotal(item), currency) }}
                   </td>
 
                   <!-- Remove Action -->
@@ -442,7 +448,7 @@
             <!-- Submit for Approval (Primary) -->
             <button 
               type="button"
-              @click="handleSubmitOrder(true)"
+              @click="openSubmitConfirmModal"
               :disabled="isSubmitting || isSubmitDisabled"
               class="w-full py-3 px-4 rounded-xl bg-primary text-on-primary font-bold text-sm hover:bg-primary/90 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed border-0"
               :title="submitDisabledReason"
@@ -475,6 +481,221 @@
 
     </div>
 
+    <!-- SAVE & SUBMIT CONFIRMATION DIALOG (JENGA THEME) -->
+    <Modal
+      :isOpen="showSubmitConfirmModal"
+      :onClose="closeSubmitConfirmModal"
+      title="Confirm Purchase Order Submission"
+      subtitle="Review your order summary and purchase mode before sending for approval."
+      maxWidth="max-w-2xl"
+    >
+      <div class="space-y-4 text-xs font-sans">
+
+        <!-- JENGA ACCENT PURCHASE MODE REMINDER BANNER -->
+        <div
+          class="p-4 rounded-2xl border-2 flex items-start gap-3.5 shadow-2xs"
+          :class="purchaseModeBannerClass"
+        >
+          <div
+            class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5"
+            :class="purchaseModeIconClass"
+          >
+            <Boxes v-if="purchaseModeSummary.type === 'WHOLESALE'" class="w-5 h-5" />
+            <Package v-else-if="purchaseModeSummary.type === 'SINGLE'" class="w-5 h-5" />
+            <Layers v-else class="w-5 h-5" />
+          </div>
+          <div class="space-y-1 flex-1">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="font-black text-sm tracking-tight text-on-surface">
+                {{ purchaseModeSummary.title }}
+              </span>
+              <span
+                class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider border"
+                :class="purchaseModeBadgeClass"
+              >
+                {{ purchaseModeSummary.badge }}
+              </span>
+            </div>
+            <p class="text-[11.5px] leading-relaxed text-on-surface-variant">
+              {{ purchaseModeSummary.description }}
+            </p>
+          </div>
+        </div>
+
+        <!-- EXTRA REMINDER IF CATALOG PACK ITEMS HAVE WHOLESALE DISABLED -->
+        <div
+          v-if="unmarkedPackItems.length > 0"
+          class="p-3 rounded-xl bg-warning-container/70 border border-warning/40 text-on-warning-container flex items-start gap-2.5"
+        >
+          <AlertTriangle class="w-4 h-4 text-warning shrink-0 mt-0.5" />
+          <div class="text-[11px] leading-relaxed">
+            <strong class="font-bold">Unit Cost Adjusted for Single Product Mode:</strong>
+            {{ unmarkedPackItems.length }} {{ unmarkedPackItems.length === 1 ? 'product has' : 'products have' }} a pack size &gt; 1
+            (<span class="font-semibold">{{ unmarkedPackItems.map(i => `${i.product.name} [1x${i.product.conversionFactor}]`).join(', ') }}</span>)
+            with <strong>Wholesale Purchase disabled</strong>. Unit cost is recorded as <strong>Buying Cost ÷ Pack Size</strong> (per piece), and 1 unit ordered = 1 piece into stock. Go back and tick <strong>Wholesale Purchase</strong> if you intend to buy full packs.
+          </div>
+        </div>
+
+        <!-- ORDER TERMS SUMMARY GRID -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/60">
+          <div class="flex items-start gap-2.5 p-2 rounded-xl bg-surface-container-lowest border border-outline-variant/40">
+            <Building2 class="w-4 h-4 text-primary shrink-0 mt-0.5" />
+            <div class="min-w-0">
+              <span class="text-[10px] font-mono font-bold uppercase text-outline block">Supplier</span>
+              <span class="font-bold text-on-surface truncate block">
+                {{ selectedSupplier ? selectedSupplier.name : $t('poCart.noSupplier') }}
+              </span>
+            </div>
+          </div>
+
+          <div class="flex items-start gap-2.5 p-2 rounded-xl bg-surface-container-lowest border border-outline-variant/40">
+            <MapPin class="w-4 h-4 text-primary shrink-0 mt-0.5" />
+            <div class="min-w-0">
+              <span class="text-[10px] font-mono font-bold uppercase text-outline block">Receiving Destination</span>
+              <span class="font-bold text-on-surface truncate block">
+                {{ selectedDestinationLocation ? formatLocationOption(selectedDestinationLocation) : `${currentBranchName} — Default Location` }}
+              </span>
+            </div>
+          </div>
+
+          <div class="flex items-start gap-2.5 p-2 rounded-xl bg-surface-container-lowest border border-outline-variant/40">
+            <CreditCard class="w-4 h-4 text-primary shrink-0 mt-0.5" />
+            <div class="min-w-0">
+              <span class="text-[10px] font-mono font-bold uppercase text-outline block">Payment Method</span>
+              <span class="font-bold text-on-surface block">
+                {{ paymentTypeLabel }}
+                <span v-if="paymentType === 'CASH' && fundingShiftLabel" class="text-[10px] font-mono text-outline block">
+                  Shift: {{ fundingShiftLabel }}
+                </span>
+              </span>
+            </div>
+          </div>
+
+          <div class="flex items-start gap-2.5 p-2 rounded-xl bg-surface-container-lowest border border-outline-variant/40">
+            <Calendar class="w-4 h-4 text-primary shrink-0 mt-0.5" />
+            <div class="min-w-0">
+              <span class="text-[10px] font-mono font-bold uppercase text-outline block">Expected Delivery</span>
+              <span class="font-mono font-bold text-on-surface block">
+                {{ expectedDeliveryDate || 'Not specified' }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- LINE ITEMS BREAKDOWN -->
+        <div class="rounded-2xl border border-outline-variant/70 overflow-hidden bg-surface-container-lowest">
+          <div class="px-3.5 py-2.5 bg-surface-container-low border-b border-outline-variant/60 flex items-center justify-between">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-on-surface flex items-center gap-1.5">
+              <PackageCheck class="w-3.5 h-3.5 text-primary" />
+              <span>Order Items Breakdown</span>
+            </span>
+            <span class="text-[11px] font-mono font-bold text-outline">
+              {{ cartItems.length }} {{ cartItems.length === 1 ? 'item' : 'items' }} • {{ cartTotalExpectedPieces }} total pcs
+            </span>
+          </div>
+
+          <div class="max-h-56 overflow-y-auto divide-y divide-outline-variant/30">
+            <div
+              v-for="item in cartItems"
+              :key="item.product.id"
+              class="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-surface-container-low/60 transition-colors"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-bold text-on-surface text-xs">{{ item.product.name }}</span>
+                  <span
+                    v-if="isItemEffectiveWholesale(item)"
+                    class="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold uppercase bg-primary/10 text-primary border border-primary/25"
+                  >
+                    Wholesale ({{ item.product.conversionFactor }} pcs/pack)
+                  </span>
+                  <span
+                    v-else
+                    class="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold uppercase bg-surface-container text-on-surface-variant border border-outline-variant/50"
+                  >
+                    Single Product
+                  </span>
+                </div>
+                <div class="text-[11px] font-mono text-outline mt-0.5 flex items-center gap-1.5 flex-wrap">
+                  <span>
+                    Qty: <strong class="text-on-surface">{{ item.quantity }}</strong>
+                    {{ isItemEffectiveWholesale(item) ? (item.quantity === 1 ? 'pack' : 'packs') : (item.quantity === 1 ? 'pc' : 'pcs') }}
+                  </span>
+                  <span>→</span>
+                  <span class="text-primary font-bold">
+                    +{{ getItemExpectedPieces(item) }} pcs into stock
+                  </span>
+                  <span>•</span>
+                  <span>
+                    @ {{ formatCurrency(item.unitCost, currency) }}
+                    <template v-if="!item.isWholesale && (item.product.conversionFactor || 1) > 1">
+                      ({{ formatCurrency(item.product.cost || 0, currency) }} ÷ {{ item.product.conversionFactor }})
+                    </template>
+                  </span>
+                </div>
+                <p
+                  v-if="item.isWholesale && (!item.product.conversionFactor || item.product.conversionFactor <= 1)"
+                  class="text-[10px] text-warning font-medium mt-0.5"
+                >
+                  Catalog pack size is 1 — will be recorded as Single Product (1 pc/unit).
+                </p>
+              </div>
+
+              <div class="text-right font-mono font-black text-xs text-primary shrink-0">
+                {{ formatCurrency(getItemLineTotal(item), currency) }}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- NOTES PREVIEW -->
+        <div v-if="orderNotes.trim()" class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/50 text-[11px]">
+          <span class="font-mono font-bold uppercase text-outline text-[10px] block mb-0.5">Notes & Instructions</span>
+          <p class="text-on-surface font-medium leading-relaxed">{{ orderNotes.trim() }}</p>
+        </div>
+
+        <!-- GRAND TOTAL JENGA HIGHLIGHT BAR -->
+        <div class="p-4 rounded-2xl bg-gradient-to-r from-primary/12 via-secondary/15 to-primary/5 border border-primary/30 flex items-center justify-between gap-4">
+          <div>
+            <span class="text-[10px] font-mono font-bold uppercase tracking-wider text-primary block">
+              Estimated Total Purchase Cost
+            </span>
+            <span class="text-[11px] text-on-surface-variant font-medium">
+              {{ wholesaleItemsCount }} Wholesale • {{ singleProductItemsCount }} Single Product
+            </span>
+          </div>
+          <div class="text-right">
+            <span class="text-xl font-black font-mono text-primary tracking-tight">
+              {{ formatCurrency(cartTotalCost, currency) }}
+            </span>
+          </div>
+        </div>
+
+      </div>
+
+      <template #footer>
+        <button
+          type="button"
+          @click="closeSubmitConfirmModal"
+          :disabled="isSubmitting"
+          class="px-4 py-2 rounded-xl border border-outline text-xs font-bold text-on-surface-variant hover:bg-surface-container-high cursor-pointer bg-transparent transition-colors disabled:opacity-50"
+        >
+          Go Back & Edit
+        </button>
+
+        <button
+          type="button"
+          @click="confirmAndSubmitOrder"
+          :disabled="isSubmitting"
+          class="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-on-primary font-bold text-xs flex items-center gap-2 cursor-pointer shadow-sm active:scale-95 disabled:opacity-50 border-0 transition-all"
+        >
+          <RotateCw v-if="isSubmitting" class="w-3.5 h-3.5 animate-spin" />
+          <Send v-else class="w-3.5 h-3.5" />
+          <span>{{ isSubmitting ? 'Submitting Order...' : 'Confirm & Submit PO' }}</span>
+        </button>
+      </template>
+    </Modal>
+
   </div>
 </template>
 
@@ -489,11 +710,13 @@ import { api } from '../services/api';
 import { showToast } from '../services/toastService';
 import { parseJwtPayload } from '../services/authSession';
 import { formatCurrency, formatCurrencyWithoutSymbol } from '../models/mockData';
-import type { PurchasePaymentType, PurchaseOrderCreateRequest, CashierShift, InventoryLocation } from '../models/types';
+import Modal from '../components/common/Modal.vue';
+import type { PurchasePaymentType, PurchaseOrderCreateRequest, PurchaseOrderCartItem, CashierShift, InventoryLocation } from '../models/types';
 import { 
   ArrowLeft, 
   ShoppingCart, 
   Package, 
+  PackageCheck,
   Trash2, 
   Plus, 
   Minus, 
@@ -504,6 +727,10 @@ import {
   RotateCw, 
   ShieldCheck,
   Boxes,
+  Layers,
+  Building2,
+  MapPin,
+  CreditCard,
   User,
   AlertTriangle,
   CheckCircle2
@@ -521,6 +748,7 @@ const {
   isCartEmpty, 
   incrementQuantity, 
   decrementQuantity, 
+  toggleWholesale,
   removeFromCart, 
   clearCart,
   syncCartToBranch
@@ -628,6 +856,103 @@ const selectedSupplierId = ref<string>('');
 const paymentType = ref<PurchasePaymentType>('CASH');
 const orderNotes = ref<string>('');
 const isSubmitting = ref<boolean>(false);
+const showSubmitConfirmModal = ref<boolean>(false);
+
+const selectedSupplier = computed(() => {
+  return suppliers.value.find(s => s.id === selectedSupplierId.value) || null;
+});
+
+const isItemEffectiveWholesale = (item: PurchaseOrderCartItem): boolean => {
+  return !!item.isWholesale && Number(item.product?.conversionFactor || 1) > 1;
+};
+
+const getItemExpectedPieces = (item: PurchaseOrderCartItem): number => {
+  const conv = isItemEffectiveWholesale(item) ? Number(item.product?.conversionFactor || 1) : 1;
+  return Number(item.quantity || 0) * conv;
+};
+
+const getItemLineTotal = (item: PurchaseOrderCartItem): number => {
+  return Math.round((Number(item.quantity || 0) * Number(item.unitCost || 0)) * 100) / 100;
+};
+
+const wholesaleItemsCount = computed(() => cartItems.value.filter(isItemEffectiveWholesale).length);
+const singleProductItemsCount = computed(() => cartItems.value.filter(i => !isItemEffectiveWholesale(i)).length);
+const cartTotalExpectedPieces = computed(() => cartItems.value.reduce((sum, i) => sum + getItemExpectedPieces(i), 0));
+const unmarkedPackItems = computed(() =>
+  cartItems.value.filter(i => !i.isWholesale && Number(i.product?.conversionFactor || 1) > 1)
+);
+
+const purchaseModeSummary = computed(() => {
+  if (wholesaleItemsCount.value > 0 && singleProductItemsCount.value === 0) {
+    return {
+      type: 'WHOLESALE' as const,
+      title: 'Wholesale / Pack Purchase Selected',
+      badge: 'Wholesale Enabled',
+      description: 'You are submitting this Purchase Order with Wholesale Purchase enabled. Ordered quantities represent packs/boxes at the whole-pack buying cost and will multiply by pack size when received into stock.'
+    };
+  }
+  if (wholesaleItemsCount.value === 0) {
+    return {
+      type: 'SINGLE' as const,
+      title: 'Single Product Purchase Selected',
+      badge: 'Wholesale Disabled',
+      description: 'Wholesale Purchase is disabled for this order. Quantities represent individual pieces (1 ordered = 1 piece into stock), and products with pack size > 1 use Buying Cost ÷ Pack Size as unit cost.'
+    };
+  }
+  return {
+    type: 'MIXED' as const,
+    title: 'Mixed Mode: Wholesale & Single Product',
+    badge: `${wholesaleItemsCount.value} Wholesale / ${singleProductItemsCount.value} Single`,
+    description: 'Some items have Wholesale Purchase enabled (pack cost, multiplied by pack size) while others are Single Product purchases (Buying Cost ÷ Pack Size per piece, 1 ordered = 1 piece). Please confirm each line item below.'
+  };
+});
+
+const purchaseModeBannerClass = computed(() => {
+  if (purchaseModeSummary.value.type === 'WHOLESALE') {
+    return 'bg-primary/8 border-primary/35';
+  }
+  if (purchaseModeSummary.value.type === 'SINGLE') {
+    return unmarkedPackItems.value.length > 0
+      ? 'bg-warning-container/45 border-warning/40'
+      : 'bg-secondary/15 border-secondary/50';
+  }
+  return 'bg-primary/5 border-secondary/60';
+});
+
+const purchaseModeIconClass = computed(() => {
+  if (purchaseModeSummary.value.type === 'WHOLESALE') {
+    return 'bg-primary text-on-primary shadow-xs';
+  }
+  if (purchaseModeSummary.value.type === 'SINGLE') {
+    return 'bg-secondary text-on-surface shadow-xs';
+  }
+  return 'bg-primary-container text-on-primary shadow-xs';
+});
+
+const purchaseModeBadgeClass = computed(() => {
+  if (purchaseModeSummary.value.type === 'WHOLESALE') {
+    return 'bg-primary text-on-primary border-primary';
+  }
+  if (purchaseModeSummary.value.type === 'SINGLE') {
+    return 'bg-warning-container text-on-warning-container border-warning/40';
+  }
+  return 'bg-secondary/25 text-on-surface border-secondary';
+});
+
+const paymentTypeLabel = computed(() => {
+  if (paymentType.value === 'CREDIT') return 'Credit (Supplier Account)';
+  if (paymentType.value === 'TRANSFER') return 'Bank / Mobile Transfer';
+  return 'Cash (Register Drawer)';
+});
+
+const fundingShiftLabel = computed(() => {
+  if (paymentType.value !== 'CASH') return '';
+  const shift = isNonCashier.value ? selectedShift.value : vm.currentShift.value;
+  if (!shift) return '';
+  const name = shift.cashierName || 'Cashier';
+  const till = shift.terminalId || 'MAIN';
+  return `${name} (${till})`;
+});
 
 // Receiving Destination Location state
 const locations = ref<InventoryLocation[]>([]);
@@ -783,32 +1108,32 @@ const handleClearCart = () => {
   }
 };
 
-const handleSubmitOrder = async (submitForApproval: boolean) => {
+const validatePreSubmit = (submitForApproval: boolean): string | null => {
   if (!canCreatePo.value) {
     showToast('Permission denied: You do not have permission to create purchase orders.', 'error');
-    return;
+    return null;
   }
 
   if (submitForApproval && !canSubmitPo.value) {
     showToast('Permission denied: You do not have permission to submit purchase orders for approval.', 'error');
-    return;
+    return null;
   }
 
   if (cartItems.value.length === 0) {
     showToast('Your cart is empty. Add products before creating a purchase order.', 'error');
-    return;
+    return null;
   }
 
   const branchId = vm.activeBranchId.value || localStorage.getItem('branchId') || '';
   if (!branchId) {
     showToast('No active branch selected. Please select a branch first.', 'error');
-    return;
+    return null;
   }
 
   // Pre-submission validation for CREDIT payment
   if (paymentType.value === 'CREDIT' && !selectedSupplierId.value) {
     showToast('A supplier must be selected for credit purchase orders.', 'error');
-    return;
+    return null;
   }
 
   // Pre-submission validation for CASH payment
@@ -816,31 +1141,53 @@ const handleSubmitOrder = async (submitForApproval: boolean) => {
     if (isNonCashier.value) {
       if (openShifts.value.length === 0) {
         showToast('Cash payment is not available: No active open register shift found for this branch.', 'error');
-        return;
+        return null;
       }
       if (!selectedShiftId.value) {
         showToast('Please select an active cashier shift to fund this cash purchase order.', 'error');
-        return;
+        return null;
       }
       if (hasInsufficientCash.value) {
         const available = formatCurrency(selectedShift.value?.expectedCash ?? 0, currency.value);
         const required = formatCurrency(cartTotalCost.value, currency.value);
         showToast(`The selected cashier shift drawer only has ${available}, but this order requires ${required}.`, 'error');
-        return;
+        return null;
       }
     } else {
       if (!vm.currentShift.value) {
         showToast('You do not have an active open register shift to fund this cash purchase order.', 'error');
-        return;
+        return null;
       }
       if ((vm.currentShift.value.expectedCash ?? 0) < cartTotalCost.value) {
         const available = formatCurrency(vm.currentShift.value.expectedCash ?? 0, currency.value);
         const required = formatCurrency(cartTotalCost.value, currency.value);
         showToast(`Your register drawer only has ${available}, but this order requires ${required}.`, 'error');
-        return;
+        return null;
       }
     }
   }
+
+  return branchId;
+};
+
+const openSubmitConfirmModal = () => {
+  const branchId = validatePreSubmit(true);
+  if (!branchId) return;
+  showSubmitConfirmModal.value = true;
+};
+
+const closeSubmitConfirmModal = () => {
+  if (isSubmitting.value) return;
+  showSubmitConfirmModal.value = false;
+};
+
+const confirmAndSubmitOrder = async () => {
+  await handleSubmitOrder(true);
+};
+
+const handleSubmitOrder = async (submitForApproval: boolean) => {
+  const branchId = validatePreSubmit(submitForApproval);
+  if (!branchId) return;
 
   isSubmitting.value = true;
   try {
@@ -871,7 +1218,8 @@ const handleSubmitOrder = async (submitForApproval: boolean) => {
       finalPo = await purchaseOrderService.submitForApproval(createdPo.id);
     }
 
-    // 3. Clear cart on success
+    // 3. Close dialog & clear cart on success
+    showSubmitConfirmModal.value = false;
     clearCart();
 
     showToast(

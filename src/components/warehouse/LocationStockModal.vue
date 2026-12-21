@@ -81,7 +81,7 @@
         </div>
 
         <button
-          v-if="location"
+          v-if="location && canTransfer"
           @click="$emit('transfer', location)"
           class="h-9 px-3.5 rounded-xl bg-primary text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs hover:opacity-95 border-0 shrink-0"
         >
@@ -147,8 +147,9 @@
                       min="0"
                       v-model.number="item.reorderLevel"
                       @change="handleUpdateReorderLevel(item)"
+                      :disabled="!canEditReorder"
                       placeholder="Default"
-                      class="w-16 px-2 py-1 rounded-lg border border-outline-variant bg-surface text-center font-mono text-xs font-bold focus:border-primary outline-none"
+                      class="w-16 px-2 py-1 rounded-lg border border-outline-variant bg-surface text-center font-mono text-xs font-bold focus:border-primary outline-none disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                     <span v-if="item.effectiveReorderLevel !== null && item.reorderLevel === null" class="text-[10px] font-mono text-outline" title="Inherited from product default">
                       ({{ item.effectiveReorderLevel }})
@@ -194,10 +195,15 @@ import type {
 } from '../../models/types';
 import { warehouseService } from '../../services/warehouseService';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   isOpen: boolean;
   location?: InventoryLocation | null;
-}>();
+  canTransfer?: boolean;
+  canEditReorder?: boolean;
+}>(), {
+  canTransfer: true,
+  canEditReorder: true
+});
 
 const emit = defineEmits<{
   (e: 'close'): void;

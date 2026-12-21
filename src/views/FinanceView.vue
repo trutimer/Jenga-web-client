@@ -1275,8 +1275,7 @@
                     </select>
                   </td>
                   <td class="p-2">
-                    <input 
-                      type="number" 
+                    <MoneyInput 
                       min="0"
                       step="any"
                       v-model.number="line.debit"
@@ -1286,8 +1285,7 @@
                     />
                   </td>
                   <td class="p-2">
-                    <input 
-                      type="number" 
+                    <MoneyInput 
                       min="0"
                       step="any"
                       v-model.number="line.credit"
@@ -1583,6 +1581,7 @@ import { useRouter, useRoute } from 'vue-router';
 import Toast from '../components/common/Toast.vue';
 import Modal from '../components/common/Modal.vue';
 import JengaLoader from '../components/common/JengaLoader.vue';
+import MoneyInput from '../components/common/MoneyInput.vue';
 import { financeService } from '../services/financeService';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { formatCurrency } from '../models/mockData';

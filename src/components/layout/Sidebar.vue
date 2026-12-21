@@ -411,9 +411,45 @@ const canAccessPurchases = computed(() =>
   userRole.value === 'ADMIN' || userRole.value === 'SUPER_ADMIN' || vm.hasPermission('purchase_order:view') || vm.hasPermission('purchase_order:create')
 );
 
-const canAccessWarehouses = computed(() => 
-  userRole.value === 'ADMIN' || userRole.value === 'SUPER_ADMIN' || 
-  vm.hasPermission('location:view') || vm.hasPermission('stock_transfer:view')
+const isStoreAdmin = computed(() =>
+  userRole.value === 'ADMIN' || userRole.value === 'SUPER_ADMIN'
+);
+
+const canAccessWarehouseLocations = computed(() =>
+  isStoreAdmin.value ||
+  vm.hasPermission('warehouses:view') ||
+  vm.hasPermission('location:view') ||
+  vm.hasPermission('location:create') ||
+  vm.hasPermission('location:edit') ||
+  vm.hasPermission('location:delete')
+);
+
+const canAccessWarehouseTransfers = computed(() =>
+  isStoreAdmin.value ||
+  vm.hasPermission('warehouses:view') ||
+  vm.hasPermission('stock_transfer:view') ||
+  vm.hasPermission('stock_transfer:create') ||
+  vm.hasPermission('stock_transfer:confirm') ||
+  vm.hasPermission('stock_transfer:cancel')
+);
+
+const canAccessWarehouseLedger = computed(() =>
+  isStoreAdmin.value ||
+  vm.hasPermission('warehouses:view') ||
+  vm.hasPermission('stock_transfer:view')
+);
+
+const canAccessWarehouseConsumption = computed(() =>
+  isStoreAdmin.value ||
+  vm.hasPermission('warehouses:view') ||
+  vm.hasPermission('inventory:consume')
+);
+
+const canAccessWarehouses = computed(() =>
+  canAccessWarehouseLocations.value ||
+  canAccessWarehouseTransfers.value ||
+  canAccessWarehouseLedger.value ||
+  canAccessWarehouseConsumption.value
 );
 
 const canAccessMakerChecker = computed(() => 
@@ -443,12 +479,19 @@ const menuItems = computed<MenuItem[]>(() => {
     inventoryChildren.push({ path: '/purchases', label: t('sidebar.purchases'), icon: ShoppingBag });
   }
 
-  const warehouseChildren: SubMenuItem[] = [
-    { tab: 'locations', label: t('sidebar.warehousesLocations'), icon: Warehouse },
-    { tab: 'transfers', label: t('sidebar.stockTransfers'), icon: ArrowLeftRight },
-    { tab: 'ledger', label: t('sidebar.movementLedger'), icon: ScrollText },
-    { tab: 'consumption', label: t('sidebar.internalConsumption'), icon: UtensilsCrossed },
-  ];
+  const warehouseChildren: SubMenuItem[] = [];
+  if (canAccessWarehouseLocations.value) {
+    warehouseChildren.push({ tab: 'locations', label: t('sidebar.warehousesLocations'), icon: Warehouse });
+  }
+  if (canAccessWarehouseTransfers.value) {
+    warehouseChildren.push({ tab: 'transfers', label: t('sidebar.stockTransfers'), icon: ArrowLeftRight });
+  }
+  if (canAccessWarehouseLedger.value) {
+    warehouseChildren.push({ tab: 'ledger', label: t('sidebar.movementLedger'), icon: ScrollText });
+  }
+  if (canAccessWarehouseConsumption.value) {
+    warehouseChildren.push({ tab: 'consumption', label: t('sidebar.internalConsumption'), icon: UtensilsCrossed });
+  }
 
   const settingsChildren: SubMenuItem[] = [
     { section: 'profile', label: t('settings.storeProfile'), icon: Store },
@@ -504,7 +547,7 @@ const menuItems = computed<MenuItem[]>(() => {
       return (canAccessInventory.value || canAccessPurchases.value) && inventoryChildren.length > 0;
     }
     if (item.id === 'warehouses') {
-      return userRole.value !== 'CASHIER' && canAccessWarehouses.value;
+      return canAccessWarehouses.value && warehouseChildren.length > 0;
     }
     if (item.id === 'finance') {
       return userRole.value === 'ADMIN' || userRole.value === 'SUPER_ADMIN' || vm.hasPermission('finance:view');

@@ -31,6 +31,15 @@ export const warehouseService = {
   },
 
   /**
+   * Fetch all active store branches and warehouses for Stock Transfer destination selection
+   */
+  async getTransferDestinations(storeId?: string): Promise<InventoryLocation[]> {
+    const resolvedStoreId = storeId || localStorage.getItem('storeId') || '';
+    const query = resolvedStoreId ? `?storeId=${encodeURIComponent(resolvedStoreId)}` : '';
+    return api.get<InventoryLocation[]>(`/api/inventory-locations/transfer-destinations${query}`);
+  },
+
+  /**
    * Get single location details by ID
    */
   async getLocationById(id: string): Promise<InventoryLocation> {

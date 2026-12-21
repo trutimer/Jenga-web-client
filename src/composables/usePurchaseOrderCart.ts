@@ -4,6 +4,19 @@ import { showToast } from '../services/toastService';
 
 const STORAGE_KEY_PREFIX = 'dukapro_po_cart';
 
+export const computePoItemUnitCost = (
+  product: Pick<Product, 'cost' | 'conversionFactor'>,
+  isWholesale: boolean,
+  baseCostOverride?: number
+): number => {
+  const baseCost = baseCostOverride !== undefined ? Number(baseCostOverride) : Number(product?.cost || 0);
+  const factor = Number(product?.conversionFactor || 1);
+  if (!isWholesale && factor > 1) {
+    return Math.round((baseCost / factor) * 100) / 100;
+  }
+  return Math.round(baseCost * 100) / 100;
+};
+
 const getStorageKey = (branchId?: string | null): string => {
   const effective = (branchId ?? localStorage.getItem('branchId') ?? '').trim();
   const safe = effective && effective !== 'null' && effective !== 'undefined' ? effective : 'default';
@@ -15,7 +28,13 @@ const loadSavedCart = (branchId?: string | null): PurchaseOrderCartItem[] => {
   try {
     const raw = localStorage.getItem(getStorageKey(branchId));
     if (raw) {
-      return JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((item: PurchaseOrderCartItem) => ({
+          ...item,
+          unitCost: computePoItemUnitCost(item.product, !!item.isWholesale)
+        }));
+      }
     }
   } catch (e) {
     console.error('Failed to parse saved PO cart:', e);
@@ -60,7 +79,7 @@ export function usePurchaseOrderCart() {
       existing.quantity += quantity;
       showToast(`Updated ${product.name} quantity in PO Cart (${existing.quantity})`, 'success');
     } else {
-      const initialCost = unitCost !== undefined ? unitCost : (product.cost || 0);
+      const initialCost = computePoItemUnitCost(product, false, unitCost);
       cartItems.value.push({
         product,
         quantity: Math.max(1, quantity),
@@ -120,12 +139,13 @@ export function usePurchaseOrderCart() {
   };
 
   /**
-   * Toggle wholesale pricing mode for line item
+   * Toggle wholesale pricing mode for line item and update unitCost accordingly
    */
   const toggleWholesale = (productId: string, isWholesale: boolean) => {
     const item = cartItems.value.find(i => i.product.id === productId);
     if (item) {
       item.isWholesale = isWholesale;
+      item.unitCost = computePoItemUnitCost(item.product, isWholesale);
     }
   };
 
@@ -171,7 +191,9 @@ export function usePurchaseOrderCart() {
 
   // Total estimated order cost
   const cartTotalCost = computed(() =>
-    cartItems.value.reduce((sum, item) => sum + (item.quantity * item.unitCost), 0)
+    Math.round(
+      cartItems.value.reduce((sum, item) => sum + Math.round((item.quantity * item.unitCost) * 100) / 100, 0) * 100
+    ) / 100
   );
 
   // Is cart empty

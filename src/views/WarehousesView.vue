@@ -70,9 +70,9 @@
           <span>{{ $t('warehouses.quickTransferBtn') }}</span>
         </button>
 
-        <!-- Add Location Button (Admin Only) -->
+        <!-- Add Location Button -->
         <button 
-          v-if="canManageLocations"
+          v-if="canCreateLocation"
           @click="openAddLocationModal"
           class="h-10 px-4 rounded-xl bg-primary text-white hover:opacity-95 active:scale-[0.98] font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-sm border-0"
         >
@@ -85,6 +85,7 @@
     <!-- MODULE NAVIGATION TABS -->
     <div class="flex items-center gap-1.5 p-1.5 bg-surface-container-low border border-outline-variant rounded-2xl overflow-x-auto shadow-xs">
       <button 
+        v-if="canViewLocations"
         @click="switchTab('locations')"
         class="px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border-0 shrink-0"
         :class="activeTab === 'locations' 
@@ -102,6 +103,7 @@
       </button>
 
       <button 
+        v-if="canViewTransfers"
         @click="switchTab('transfers')"
         class="px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border-0 shrink-0"
         :class="activeTab === 'transfers' 
@@ -120,6 +122,7 @@
       </button>
 
       <button 
+        v-if="canViewLedger"
         @click="switchTab('ledger')"
         class="px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border-0 shrink-0"
         :class="activeTab === 'ledger' 
@@ -131,6 +134,7 @@
       </button>
 
       <button 
+        v-if="canViewConsumptionTab"
         @click="switchTab('consumption')"
         class="px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border-0 shrink-0"
         :class="activeTab === 'consumption' 
@@ -322,7 +326,7 @@
                   <ArrowLeftRight class="w-4 h-4" />
                 </button>
                 <button
-                  v-if="canManageLocations"
+                  v-if="canEditLocation && (isStoreAdmin || loc.locationType !== 'WAREHOUSE')"
                   @click="openEditLocationModal(loc)"
                   class="p-1.5 rounded-lg text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer border-0 bg-transparent"
                   title="Edit Location"
@@ -330,7 +334,7 @@
                   <Pencil class="w-4 h-4" />
                 </button>
                 <button
-                  v-if="canManageLocations && loc.locationType !== 'BRANCH_DEFAULT'"
+                  v-if="canDeleteLocation && loc.locationType !== 'BRANCH_DEFAULT' && (isStoreAdmin || loc.locationType !== 'WAREHOUSE')"
                   @click="handleDeleteLocation(loc)"
                   class="p-1.5 rounded-lg text-outline hover:text-error hover:bg-error/10 transition-colors cursor-pointer border-0 bg-transparent"
                   title="Delete Location"
@@ -441,7 +445,7 @@
                       Details
                     </button>
                     <button
-                      v-if="tr.status === 'IN_TRANSIT' || tr.status === 'PARTIALLY_RECEIVED'"
+                      v-if="canConfirmThisTransfer(tr)"
                       @click="openTransferDetails(tr)"
                       class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700 transition-colors cursor-pointer border-0"
                     >
@@ -672,6 +676,8 @@
       :isOpen="showLocationModal"
       :location="selectedLocation"
       :branches="branches"
+      :allBranches="allStoreBranches"
+      :allowWarehouseCreation="isStoreAdmin"
       @close="showLocationModal = false; selectedLocation = null"
       @saved="onLocationSaved"
     />
@@ -680,6 +686,8 @@
     <LocationStockModal 
       :isOpen="showStockModal"
       :location="selectedLocation"
+      :canTransfer="canTransfer"
+      :canEditReorder="canEditLocation"
       @close="showStockModal = false; selectedLocation = null"
       @transfer="openTransferModal"
     />
@@ -688,8 +696,11 @@
     <StockTransferModal 
       :isOpen="showTransferModal"
       :locations="locations"
+      :destinationLocations="transferDestinations"
       :allProducts="vm.products.value"
       :initialSourceLocation="transferSourceLocation"
+      :activeBranchId="currentLoggedInBranchId"
+      :isStoreAdmin="isStoreAdmin"
       @close="showTransferModal = false; transferSourceLocation = null"
       @created="onTransferCreated"
     />
@@ -698,6 +709,9 @@
     <StockTransferDetailsModal 
       :isOpen="showTransferDetailsModal"
       :transfer="selectedTransfer"
+      :canConfirm="canConfirmThisTransfer(selectedTransfer)"
+      :canCancel="canCancelTransfer"
+      :confirmRestrictionReason="getConfirmRestrictionReason(selectedTransfer)"
       @close="showTransferDetailsModal = false; selectedTransfer = null"
       @updated="onTransferUpdated"
     />
@@ -722,7 +736,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { 
   Warehouse, 
@@ -769,17 +783,109 @@ const router = useRouter();
 const vm = useAppViewModel();
 
 // Permissions & Role Access
-const canManageLocations = computed(() => 
-  vm.userRole.value === 'ADMIN' || vm.userRole.value === 'SUPER_ADMIN' || vm.hasPermission('location:create') || vm.hasPermission('location:edit')
+const isStoreAdmin = computed(() =>
+  vm.userRole.value === 'ADMIN' || vm.userRole.value === 'SUPER_ADMIN'
 );
 
-const canTransfer = computed(() => 
-  vm.userRole.value === 'ADMIN' || vm.userRole.value === 'SUPER_ADMIN' || vm.hasPermission('stock_transfer:create')
+const canCreateLocation = computed(() =>
+  isStoreAdmin.value || vm.hasPermission('location:create')
 );
 
-const canConsume = computed(() => 
-  vm.userRole.value === 'ADMIN' || vm.userRole.value === 'SUPER_ADMIN' || vm.hasPermission('inventory:consume')
+const canEditLocation = computed(() =>
+  isStoreAdmin.value || vm.hasPermission('location:edit')
 );
+
+const canDeleteLocation = computed(() =>
+  isStoreAdmin.value || vm.hasPermission('location:delete')
+);
+
+const canTransfer = computed(() =>
+  isStoreAdmin.value || vm.hasPermission('stock_transfer:create')
+);
+
+const canConfirmTransfer = computed(() =>
+  isStoreAdmin.value || vm.hasPermission('stock_transfer:confirm')
+);
+
+const currentLoggedInBranchId = computed(() =>
+  vm.activeBranchId.value || localStorage.getItem('branchId') || null
+);
+
+const canConfirmThisTransfer = (tr?: StockTransfer | null): boolean => {
+  if (!tr || !canConfirmTransfer.value) return false;
+  if (tr.status !== 'IN_TRANSIT' && tr.status !== 'PARTIALLY_RECEIVED') return false;
+
+  // Standalone warehouse destination (no branch): only Store Owner / Admin can receive
+  if (!tr.destinationBranchId) {
+    return isStoreAdmin.value;
+  }
+
+  // Destination is a branch: user must be logged into that destination branch
+  return Boolean(currentLoggedInBranchId.value && currentLoggedInBranchId.value === tr.destinationBranchId);
+};
+
+const getConfirmRestrictionReason = (tr?: StockTransfer | null): string | null => {
+  if (!tr || !canConfirmTransfer.value) return null;
+  if (tr.status !== 'IN_TRANSIT' && tr.status !== 'PARTIALLY_RECEIVED') return null;
+
+  if (!tr.destinationBranchId) {
+    return isStoreAdmin.value ? null : 'Only Store Owner / Admin can receive goods sent to a warehouse.';
+  }
+
+  if (currentLoggedInBranchId.value !== tr.destinationBranchId) {
+    const destName = tr.destinationBranchName || 'the destination branch';
+    return `Log into ${destName} to confirm receipt.`;
+  }
+
+  return null;
+};
+
+const canCancelTransfer = computed(() =>
+  isStoreAdmin.value || vm.hasPermission('stock_transfer:cancel')
+);
+
+const canConsume = computed(() =>
+  isStoreAdmin.value || vm.hasPermission('inventory:consume')
+);
+
+const canViewLocations = computed(() =>
+  isStoreAdmin.value ||
+  vm.hasPermission('warehouses:view') ||
+  vm.hasPermission('location:view') ||
+  canCreateLocation.value ||
+  canEditLocation.value ||
+  canDeleteLocation.value
+);
+
+const canViewTransfers = computed(() =>
+  isStoreAdmin.value ||
+  vm.hasPermission('warehouses:view') ||
+  vm.hasPermission('stock_transfer:view') ||
+  canTransfer.value ||
+  canConfirmTransfer.value ||
+  canCancelTransfer.value
+);
+
+const canViewLedger = computed(() =>
+  isStoreAdmin.value ||
+  vm.hasPermission('warehouses:view') ||
+  vm.hasPermission('stock_transfer:view')
+);
+
+const canViewConsumptionTab = computed(() =>
+  isStoreAdmin.value ||
+  vm.hasPermission('warehouses:view') ||
+  canConsume.value
+);
+
+const allowedTabIds = computed<Array<'locations' | 'transfers' | 'ledger' | 'consumption'>>(() => {
+  const tabs: Array<'locations' | 'transfers' | 'ledger' | 'consumption'> = [];
+  if (canViewLocations.value) tabs.push('locations');
+  if (canViewTransfers.value) tabs.push('transfers');
+  if (canViewLedger.value) tabs.push('ledger');
+  if (canViewConsumptionTab.value) tabs.push('consumption');
+  return tabs;
+});
 
 // State
 const activeTab = ref<'locations' | 'transfers' | 'ledger' | 'consumption'>('locations');
@@ -789,7 +895,9 @@ const toastType = ref<'success' | 'error' | 'info'>('success');
 
 // Data Lists
 const locations = ref<InventoryLocation[]>([]);
+const transferDestinations = ref<InventoryLocation[]>([]);
 const branches = ref<StoreBranchInfo[]>([]);
+const allStoreBranches = ref<StoreBranchInfo[]>([]);
 const transfers = ref<StockTransfer[]>([]);
 const ledgerMovements = ref<StockMovement[]>([]);
 const consumptionList = ref<InternalConsumptionResponse[]>([]);
@@ -836,17 +944,26 @@ const activeTabIcon = computed(() => {
 });
 
 // Watch URL query for tab changes from sidebar submenus
-watch(() => route.query.tab, (tabVal) => {
-  if (tabVal && ['locations', 'transfers', 'ledger', 'consumption'].includes(tabVal as string)) {
-    activeTab.value = tabVal as any;
-  } else {
-    activeTab.value = 'locations';
-  }
-}, { immediate: true });
+watch(
+  [() => route.query.tab, allowedTabIds],
+  ([tabVal, allowed]) => {
+    const requested = typeof tabVal === 'string' && ['locations', 'transfers', 'ledger', 'consumption'].includes(tabVal)
+      ? (tabVal as 'locations' | 'transfers' | 'ledger' | 'consumption')
+      : 'locations';
+    if (allowed.includes(requested)) {
+      activeTab.value = requested;
+    } else if (allowed.length > 0 && allowed[0]) {
+      activeTab.value = allowed[0];
+    }
+  },
+  { immediate: true }
+);
 
 const switchTab = (tabId: string) => {
-  activeTab.value = tabId as any;
-  router.replace({ path: '/warehouses', query: { tab: tabId } });
+  const typed = tabId as 'locations' | 'transfers' | 'ledger' | 'consumption';
+  if (!allowedTabIds.value.includes(typed)) return;
+  activeTab.value = typed;
+  router.replace({ path: '/warehouses', query: { tab: typed } });
 };
 
 // Data Loading
@@ -854,21 +971,54 @@ const getResolvedStoreId = () => vm.activeStoreId.value || localStorage.getItem(
 
 const totalLocationValuation = ref<number | null>(null);
 
+const filterBranchesForScope = (allBranches: StoreBranchInfo[]): StoreBranchInfo[] => {
+  const activeBranch = currentLoggedInBranchId.value;
+  if (activeBranch) {
+    const matched = allBranches.filter(b => b.id === activeBranch);
+    if (matched.length > 0) return matched;
+  }
+  if (isStoreAdmin.value) {
+    return allBranches;
+  }
+  const assignedIds = new Set<string>();
+  for (const b of vm.userBranches.value || []) {
+    if (b?.id) assignedIds.add(b.id);
+  }
+  return allBranches.filter(b => assignedIds.has(b.id));
+};
+
+const filterLocationsForView = (allLocs: InventoryLocation[]): InventoryLocation[] => {
+  const activeBranch = currentLoggedInBranchId.value;
+  return allLocs.filter(loc => {
+    if (loc.locationType === 'WAREHOUSE') {
+      return isStoreAdmin.value;
+    }
+    return activeBranch ? loc.storeBranchId === activeBranch : false;
+  });
+};
+
 const loadAllData = async () => {
   isLoading.value = true;
   try {
     const storeId = getResolvedStoreId();
-    const [locs, brs] = await Promise.all([
-      warehouseService.getLocations(storeId),
-      warehouseService.getBranches(storeId)
+    const shouldFetchDestinations = canTransfer.value || canViewTransfers.value;
+    const [locs, brs, destLocs] = await Promise.all([
+      warehouseService.getLocations(storeId).catch(() => []),
+      warehouseService.getBranches(storeId).catch(() => []),
+      shouldFetchDestinations
+        ? warehouseService.getTransferDestinations(storeId).catch(() => [])
+        : Promise.resolve([])
     ]);
-    locations.value = locs;
-    branches.value = brs;
+    const visibleLocs = filterLocationsForView(locs);
+    locations.value = visibleLocs;
+    transferDestinations.value = destLocs.length > 0 ? destLocs : locs;
+    allStoreBranches.value = brs;
+    branches.value = filterBranchesForScope(brs);
 
-    // Aggregate store-wide valuation across all inventory locations
-    if (locs.length > 0) {
+    // Aggregate valuation across visible inventory locations (selected branch + Store Admin warehouses)
+    if (visibleLocs.length > 0 && canViewLocations.value) {
       const stockLists = await Promise.all(
-        locs.map(loc => warehouseService.getLocationStock(loc.id).catch(() => []))
+        visibleLocs.map(loc => warehouseService.getLocationStock(loc.id).catch(() => []))
       );
       let valuation = 0;
       for (const stockList of stockLists) {
@@ -884,11 +1034,21 @@ const loadAllData = async () => {
       totalLocationValuation.value = 0;
     }
 
-    // Load transfers & ledger
-    await Promise.all([
-      fetchTransfers(),
-      fetchLedger()
-    ]);
+    // Load transfers & ledger only when permitted
+    const asyncTasks: Promise<void>[] = [];
+    if (canViewTransfers.value) {
+      asyncTasks.push(fetchTransfers());
+    } else {
+      transfers.value = [];
+    }
+    if (canViewLedger.value) {
+      asyncTasks.push(fetchLedger());
+    } else {
+      ledgerMovements.value = [];
+    }
+    if (asyncTasks.length > 0) {
+      await Promise.all(asyncTasks);
+    }
   } catch (err: any) {
     console.error('Failed to load warehouse data:', err);
     showToast(err.message || 'Failed to load warehouse data', 'error');
@@ -950,12 +1110,24 @@ watch(() => vm.activeStoreId.value, (newStoreId) => {
 
 watch(() => vm.activeBranchId.value, (newBranchId, oldBranchId) => {
   if (newBranchId && newBranchId !== oldBranchId) {
+    loadAllData();
     vm.fetchProducts();
   }
 });
 
+const handleStockTransfersUpdated = () => {
+  if (canViewTransfers.value) {
+    fetchTransfers();
+  }
+};
+
 onMounted(() => {
   loadAllData();
+  window.addEventListener('stock-transfers-updated', handleStockTransfersUpdated);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('stock-transfers-updated', handleStockTransfersUpdated);
 });
 
 // Computed Metrics
@@ -1056,12 +1228,21 @@ const handleDeleteLocation = async (loc: InventoryLocation) => {
 };
 
 const onLocationSaved = (saved: InventoryLocation) => {
+  const destIdx = transferDestinations.value.findIndex(l => l.id === saved.id);
+  if (destIdx >= 0) {
+    transferDestinations.value[destIdx] = saved;
+  } else {
+    transferDestinations.value.push(saved);
+  }
+
   const idx = locations.value.findIndex(l => l.id === saved.id);
   if (idx >= 0) {
     locations.value[idx] = saved;
     showToast(t('warehouses.locationUpdatedSuccess'), 'success');
   } else {
-    locations.value.push(saved);
+    if (filterLocationsForView([saved]).length > 0) {
+      locations.value.push(saved);
+    }
     showToast(t('warehouses.locationCreatedSuccess'), 'success');
   }
 };
@@ -1084,7 +1265,7 @@ const onTransferUpdated = (updated: StockTransfer) => {
   showTransferDetailsModal.value = false;
   selectedTransfer.value = null;
   fetchLedger();
-  warehouseService.getLocations(getResolvedStoreId()).then(locs => { locations.value = locs; }).catch(() => {});
+  warehouseService.getLocations(getResolvedStoreId()).then(locs => { locations.value = filterLocationsForView(locs); }).catch(() => {});
   vm.fetchProducts(undefined, { force: true }).catch(() => {});
 
   if (updated.status === 'COMPLETED' || updated.status === 'PARTIALLY_RECEIVED') {

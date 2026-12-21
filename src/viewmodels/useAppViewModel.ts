@@ -841,6 +841,10 @@ export function useAppViewModel() {
     loadedProductsCacheKey.value = null;
     transactionsHistory.value = [];
     lastTransaction.value = null;
+    try {
+      sessionStorage.removeItem('jenga_last_receipt_txn');
+      sessionStorage.removeItem('jenga_reports_saved_filters');
+    } catch (_) {}
     cashMovementAnalytics.value = null;
     shiftSales.value = [];
     pendingCashierApprovals.value = [];
@@ -1340,6 +1344,9 @@ export function useAppViewModel() {
       };
 
       lastTransaction.value = receiptTxn;
+      try {
+        sessionStorage.setItem('jenga_last_receipt_txn', JSON.stringify(receiptTxn));
+      } catch (_) {}
       router.push('/receipt');
       return { success: true, sale: createdSale };
     } catch (err: any) {

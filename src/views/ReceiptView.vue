@@ -285,6 +285,15 @@ import {
 const vm = useAppViewModel();
 const router = useRouter();
 
+if (!vm.lastTransaction.value) {
+  try {
+    const cached = sessionStorage.getItem('jenga_last_receipt_txn');
+    if (cached) {
+      vm.lastTransaction.value = JSON.parse(cached);
+    }
+  } catch (_) {}
+}
+
 const transaction = computed(() => vm.lastTransaction.value);
 const settings = computed(() => vm.settings.value);
 const showReversalModal = ref(false);
@@ -319,6 +328,9 @@ const confirmReversal = async () => {
           status: 'VOID'
         };
       }
+      try {
+        sessionStorage.setItem('jenga_last_receipt_txn', JSON.stringify(vm.lastTransaction.value));
+      } catch (_) {}
       showReversalModal.value = false;
     }
   } finally {

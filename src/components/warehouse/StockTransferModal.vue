@@ -85,7 +85,8 @@
               </label>
               <select 
                 v-model="sourceLocationId"
-                class="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface text-xs font-semibold focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                :disabled="!isStoreAdmin && locations.length <= 1"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface text-xs font-semibold focus:border-primary focus:ring-1 focus:ring-primary outline-none disabled:opacity-75 disabled:cursor-not-allowed"
               >
                 <option value="" disabled>-- Select Source Location --</option>
                 <option v-for="loc in locations" :key="loc.id" :value="loc.id">
@@ -93,7 +94,7 @@
                 </option>
               </select>
               <span v-if="sourceLocation" class="text-[11px] text-on-surface-variant block font-medium">
-                {{ sourceLocation.address || 'Active physical storage node' }}
+                {{ sourceLocation.address || (isStoreAdmin ? 'Active physical storage node' : 'Logged-in branch origin') }}
               </span>
             </div>
 
@@ -407,12 +408,20 @@ import type {
 } from '../../models/types';
 import { warehouseService } from '../../services/warehouseService';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   isOpen: boolean;
   locations: InventoryLocation[];
+  destinationLocations?: InventoryLocation[];
   allProducts: Product[];
   initialSourceLocation?: InventoryLocation | null;
-}>();
+  activeBranchId?: string | null;
+  isStoreAdmin?: boolean;
+}>(), {
+  destinationLocations: () => [],
+  initialSourceLocation: null,
+  activeBranchId: null,
+  isStoreAdmin: false
+});
 
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -440,6 +449,21 @@ interface TransferDraftItem {
 const items = ref<TransferDraftItem[]>([]);
 const sourceStockMap = ref<Record<string, LocationStock>>({});
 
+const resolveDefaultSourceLocationId = (): string => {
+  if (props.initialSourceLocation) {
+    return props.initialSourceLocation.id;
+  }
+  if (props.activeBranchId) {
+    const branchDefault = props.locations.find(
+      l => l.storeBranchId === props.activeBranchId && l.locationType === 'BRANCH_DEFAULT'
+    );
+    if (branchDefault) return branchDefault.id;
+    const branchLoc = props.locations.find(l => l.storeBranchId === props.activeBranchId);
+    if (branchLoc) return branchLoc.id;
+  }
+  return props.locations[0]?.id || '';
+};
+
 watch(() => props.isOpen, async (open) => {
   if (open) {
     currentStep.value = 1;
@@ -448,12 +472,8 @@ watch(() => props.isOpen, async (open) => {
     notes.value = '';
     autoConfirm.value = false;
     productSearch.value = '';
-
-    if (props.initialSourceLocation) {
-      sourceLocationId.value = props.initialSourceLocation.id;
-    } else if (props.locations.length > 0 && props.locations[0]) {
-      sourceLocationId.value = props.locations[0].id;
-    }
+    destinationLocationId.value = '';
+    sourceLocationId.value = resolveDefaultSourceLocationId();
   }
 }, { immediate: true });
 
@@ -475,18 +495,24 @@ watch(sourceLocationId, async (newId) => {
   }
 });
 
+const allKnownDestinations = computed(() =>
+  props.destinationLocations && props.destinationLocations.length > 0
+    ? props.destinationLocations
+    : props.locations
+);
+
 const sourceLocation = computed(() => 
   props.locations.find(l => l.id === sourceLocationId.value)
 );
 
 const destinationLocation = computed(() => 
-  props.locations.find(l => l.id === destinationLocationId.value)
+  allKnownDestinations.value.find(l => l.id === destinationLocationId.value)
 );
 
-// Permitted destinations based on served branches rules
+// Permitted destinations include all store branches and warehouses (respecting restricted warehouse whitelist when transferring out of a restricted warehouse)
 const permittedDestinations = computed(() => {
   if (!sourceLocationId.value) return [];
-  return props.locations.filter(loc => {
+  return allKnownDestinations.value.filter(loc => {
     if (loc.id === sourceLocationId.value) return false;
     // If source is a warehouse with restricted branch access
     if (sourceLocation.value?.locationType === 'WAREHOUSE' && !sourceLocation.value.servesAllBranches) {

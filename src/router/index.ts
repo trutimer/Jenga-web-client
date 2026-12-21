@@ -222,6 +222,19 @@ function hasAnyUserPermission(userPermissions: string[], ...perms: string[]): bo
   return false;
 }
 
+const WAREHOUSE_PERMISSIONS = [
+  'warehouses:view',
+  'location:view',
+  'location:create',
+  'location:edit',
+  'location:delete',
+  'stock_transfer:view',
+  'stock_transfer:create',
+  'stock_transfer:confirm',
+  'stock_transfer:cancel',
+  'inventory:consume'
+];
+
 // Navigation Guard
 router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('accessToken');
@@ -288,7 +301,7 @@ router.beforeEach((to, from, next) => {
         }
       }
       if (to.name === 'warehouses') {
-        if (!hasAnyUserPermission(userPermissions, 'location:view', 'stock_transfer:view', 'inventory:view')) {
+        if (!hasAnyUserPermission(userPermissions, ...WAREHOUSE_PERMISSIONS)) {
           return next({ name: role === 'CASHIER' ? 'checkout' : 'dashboard' });
         }
       }
@@ -315,6 +328,11 @@ router.beforeEach((to, from, next) => {
       } else if (
         routeName === 'devices' &&
         hasAnyUserPermission(userPermissions, 'devices:view', 'devices:manage', 'devices:deactivate', 'device:view', 'device:manage')
+      ) {
+        next();
+      } else if (
+        routeName === 'warehouses' &&
+        hasAnyUserPermission(userPermissions, ...WAREHOUSE_PERMISSIONS)
       ) {
         next();
       } else {

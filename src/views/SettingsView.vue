@@ -683,8 +683,7 @@
                         <span class="text-[10px] font-mono text-on-surface-variant">0 = All amounts</span>
                       </div>
                       <div class="relative">
-                        <input
-                          type="number"
+                        <MoneyInput
                           min="0"
                           step="1000"
                           v-model.number="policy.minAmountThreshold"
@@ -1105,9 +1104,9 @@
                     <label class="font-bold text-on-surface block uppercase tracking-wider text-[11px]">
                       Value ({{ promoForm.discountType === 'PERCENTAGE' ? '%' : storeCurrency }}) *
                     </label>
-                    <input
+                    <MoneyInput
                       v-model.number="promoForm.discountValue"
-                      type="number"
+                      :enabled="promoForm.discountType !== 'PERCENTAGE'"
                       step="any"
                       min="0.1"
                       required
@@ -1132,9 +1131,8 @@
 
                   <div class="space-y-1">
                     <label class="font-bold text-on-surface block uppercase tracking-wider text-[11px]">Min Order Amount (0 = None)</label>
-                    <input
+                    <MoneyInput
                       v-model.number="promoForm.minOrderAmount"
-                      type="number"
                       step="500"
                       min="0"
                       placeholder="0"
@@ -2419,6 +2417,7 @@ import { t } from '../i18n';
 import LanguageSelector from '../components/common/LanguageSelector.vue';
 import Modal from '../components/common/Modal.vue';
 import TurnstileWidget from '../components/common/TurnstileWidget.vue';
+import MoneyInput from '../components/common/MoneyInput.vue';
 import QRCode from 'qrcode';
 import { 
   Sliders, 

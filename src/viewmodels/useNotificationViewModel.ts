@@ -249,6 +249,8 @@ export function useNotificationViewModel() {
         window.dispatchEvent(new CustomEvent('cashier-approvals-updated'));
       } else if (evtType === 'STOCK_MOVEMENT') {
         window.dispatchEvent(new CustomEvent('goods-received-updated'));
+      } else if (evtType === 'STOCK_TRANSFER') {
+        window.dispatchEvent(new CustomEvent('stock-transfers-updated'));
       }
     };
 

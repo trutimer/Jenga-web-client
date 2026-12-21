@@ -68,7 +68,7 @@ export function generatePurchaseOrderVoucherHtml(
     statusColor = '#000000';
     statusBg = '#f1f5f9';
     statusBorder = '#cbd5e1';
-  } else if (po.status === 'PENDING_APPROVAL') {
+  } else if (po.status === 'PENDING_APPROVAL' || po.status === 'PENDING_CANCELLATION') {
     statusColor = '#b45309';
     statusBg = '#fef3c7';
     statusBorder = '#fcd34d';
