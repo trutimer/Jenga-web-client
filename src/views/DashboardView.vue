@@ -1551,11 +1551,18 @@
               required
               class="w-full bg-surface-container-low border border-outline-variant rounded-xl p-2.5 text-xs font-bold text-on-surface outline-none focus:ring-1 focus:ring-primary"
             >
-              <option value="CASH">Cash</option>
+              <option v-if="isCashierUser" value="CASH">Cash</option>
               <option value="MOBILE_MONEY">M-Pesa / Mobile Money</option>
-              <option value="CARD">Bank Card POS</option>
               <option value="BANK_TRANSFER">Bank Transfer</option>
+              <option value="CARD">Bank Card POS</option>
+              <option value="CHEQUE">Cheque</option>
             </select>
+            <p v-if="!isCashierUser" class="text-[11px] text-on-surface-variant mt-1">
+              Cash payments can only be received by a Cashier with an active open shift.
+            </p>
+            <p v-else-if="paymentForm.paymentMethod === 'CASH' && !vm.currentShift.value" class="text-[11px] text-error font-semibold mt-1">
+              Open a register shift before receiving cash payments.
+            </p>
           </div>
 
           <div>
@@ -2566,13 +2573,18 @@ const activeStream = ref<'ALL' | 'SALES' | 'PROFIT' | 'EXPENSES'>('ALL');
 const isLoading = ref(false);
 const cashflowData = ref<CashflowOverview | null>(null);
 
+const isCashierUser = computed(() => {
+  const role = (vm.userRole.value || localStorage.getItem('cashierRole') || '').toUpperCase();
+  return role === 'CASHIER';
+});
+
 const customersList = ref<Customer[]>([]);
 const paymentModalOpen = ref(false);
 const isSubmittingPayment = ref(false);
 const paymentForm = ref({
   customerId: '',
   amount: 0,
-  paymentMethod: 'CASH' as any,
+  paymentMethod: 'MOBILE_MONEY' as any,
   referenceNumber: '',
   notes: ''
 });
@@ -2663,8 +2675,8 @@ const triggerRealtimeRefresh = (eventType?: string, payload?: any) => {
       }
       if (payload.paymentMethod === 'CASH') {
         cashflowData.value.cashOnHand = (Number(cashflowData.value.cashOnHand) || 0) + saleAmount;
+        cashflowData.value.netCashflow = (Number(cashflowData.value.netCashflow) || 0) + saleAmount;
       }
-      cashflowData.value.netCashflow = (Number(cashflowData.value.netCashflow) || 0) + saleAmount;
     }
   } else if (eventType === 'SALE_REVERSED' && payload && cashflowData.value) {
     const revAmount = Number(payload.reversedAmount) || 0;
@@ -3560,10 +3572,13 @@ const formatTime = (isoStr?: string) => {
 
 // Quick Action Modal Triggers
 const openCollectPaymentModal = () => {
+  if (isCashierUser.value) {
+    vm.fetchCurrentShift();
+  }
   paymentForm.value = {
     customerId: '',
     amount: 0,
-    paymentMethod: 'CASH',
+    paymentMethod: isCashierUser.value ? 'CASH' : 'MOBILE_MONEY',
     referenceNumber: '',
     notes: ''
   };
@@ -3571,10 +3586,13 @@ const openCollectPaymentModal = () => {
 };
 
 const openCollectForCustomer = (debtor: any) => {
+  if (isCashierUser.value) {
+    vm.fetchCurrentShift();
+  }
   paymentForm.value = {
     customerId: debtor.id,
     amount: debtor.outstandingBalance,
-    paymentMethod: 'CASH',
+    paymentMethod: isCashierUser.value ? 'CASH' : 'MOBILE_MONEY',
     referenceNumber: '',
     notes: `Settlement for ${debtor.name}`
   };
@@ -3587,6 +3605,19 @@ const submitCustomerPayment = async () => {
     showToast('Please specify valid customer and amount', 'error');
     return;
   }
+  if (paymentForm.value.paymentMethod === 'CASH') {
+    if (!isCashierUser.value) {
+      showToast('Cash payments can only be received by a Cashier with an active open shift.', 'error');
+      return;
+    }
+    if (!vm.currentShift.value) {
+      await vm.fetchCurrentShift();
+      if (!vm.currentShift.value) {
+        showToast('No active open shift found. Please open a shift before receiving cash payments.', 'error');
+        return;
+      }
+    }
+  }
   isSubmittingPayment.value = true;
   try {
     await customerService.recordPayment({
@@ -3597,6 +3628,9 @@ const submitCustomerPayment = async () => {
       referenceNumber: paymentForm.value.referenceNumber,
       notes: paymentForm.value.notes
     });
+    if (isCashierUser.value) {
+      await vm.fetchCurrentShift();
+    }
     showToast(t('dashboard2.paymentRecordedSuccess'), 'success');
     paymentModalOpen.value = false;
     await fetchData();

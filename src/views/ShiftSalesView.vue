@@ -310,14 +310,19 @@ onMounted(() => {
 });
 
 // Computed Metrics for Summary Cards
+const isRevenueSale = (s: any) => {
+  const st = String(s?.status || '').toUpperCase();
+  return st === 'PAID' || st === 'COMPLETED' || st === 'UNPAID' || st === 'PARTIALLY_PAID';
+};
+
 const totalActiveSalesAmount = computed(() => {
   return shiftSales.value
-    .filter((s: any) => s.status === 'PAID' || s.status === 'COMPLETED')
+    .filter(isRevenueSale)
     .reduce((sum: number, s: any) => sum + (Number(s.totalAmount) || 0), 0);
 });
 
 const totalActiveTransactionsCount = computed(() => {
-  return shiftSales.value.filter((s: any) => s.status === 'PAID' || s.status === 'COMPLETED').length;
+  return shiftSales.value.filter(isRevenueSale).length;
 });
 
 const totalReversedSalesAmount = computed(() => {
@@ -331,7 +336,7 @@ const totalReversedCount = computed(() => {
 });
 
 const paymentBreakdown = computed(() => {
-  const activeSales = shiftSales.value.filter((s: any) => s.status === 'PAID' || s.status === 'COMPLETED');
+  const activeSales = shiftSales.value.filter(isRevenueSale);
   
   let cash = 0, card = 0, mobile = 0, credit = 0, other = 0;
 

@@ -370,7 +370,7 @@
           <div v-else-if="reportType === 'payments'" class="bg-surface-container-lowest rounded-xl border border-outline-variant shadow-sm p-6 space-y-6">
             <h3 class="text-md font-bold text-on-surface">{{ $t('reports.gatewayCollectionsTitle') }}</h3>
             
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 select-none">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-6 select-none">
               <!-- Cash totals -->
               <div class="bg-surface-container p-4 rounded-xl border border-outline-variant">
                 <div class="flex justify-between items-center mb-2">
@@ -405,6 +405,18 @@
                   {{ formatCurrency(totalByMethod('Card'), currency) }}
                 </p>
                 <p class="text-[10px] text-outline mt-1 font-semibold">{{ $t('reports.consolidatedCardTerminal') }}</p>
+              </div>
+
+              <!-- Credit sales -->
+              <div class="bg-surface-container p-4 rounded-xl border border-outline-variant">
+                <div class="flex justify-between items-center mb-2">
+                  <span class="text-xs font-mono font-semibold text-on-surface-variant uppercase">{{ $t('checkout.onCredit') }}</span>
+                  <Clock class="w-5 h-5 text-amber-600" />
+                </div>
+                <p class="text-xl font-bold font-mono text-amber-600">
+                  {{ formatCurrency(totalByMethod('Credit'), currency) }}
+                </p>
+                <p class="text-[10px] text-outline mt-1 font-semibold">{{ $t('reports.outstandingCreditDesc') }}</p>
               </div>
             </div>
           </div>
@@ -1568,11 +1580,11 @@ watch([expenseSourceFilter, expenseAccountFilter, expenseSearchQuery], () => {
   expenseCurrentPage.value = 1;
 });
 
-// Helper to check if sale status represents PAID status only
-const isPaidOnlyStatus = (status?: string) => {
+// Helper to check if sale status represents a valid revenue-recognized sale (PAID, UNPAID, PARTIALLY_PAID)
+const isRevenueSaleStatus = (status?: string) => {
   if (!status) return true;
   const s = status.toUpperCase();
-  return s === 'PAID' || s === 'SUCCESS' || s === 'COMPLETED';
+  return s === 'PAID' || s === 'SUCCESS' || s === 'COMPLETED' || s === 'UNPAID' || s === 'PARTIALLY_PAID' || s === 'PARTIAL';
 };
 
 // Dynamic filtering for Sales report
@@ -1612,10 +1624,10 @@ const resolvedHistory = computed(() => {
   return filteredTransactions.value;
 });
 
-// Revenue: Sum of all sales for PAID items only
+// Revenue: Sum of all valid sales (PAID, UNPAID, PARTIALLY_PAID) excluding VOID/REFUNDED/PENDING_APPROVAL
 const totalInvoiced = computed(() => {
   return filteredTransactions.value
-    .filter(t => isPaidOnlyStatus(t.status))
+    .filter(t => isRevenueSaleStatus(t.status))
     .reduce((acc, t) => acc + Math.max(0, t.total), 0);
 });
 
@@ -1686,7 +1698,7 @@ const getTransactionProfit = (txn: Transaction) => {
 
 const totalProfit = computed(() => {
   return filteredTransactions.value
-    .filter(t => isPaidOnlyStatus(t.status))
+    .filter(t => isRevenueSaleStatus(t.status))
     .reduce((acc, t) => acc + getTransactionProfit(t), 0);
 });
 
@@ -1698,7 +1710,7 @@ const totalByMethod = (method: string) => {
         (method.toLowerCase() === 'm-pesa' && (t.paymentMethod.toUpperCase() === 'MOBILE' || t.paymentMethod.toUpperCase() === 'M-PESA')) ||
         (method.toLowerCase() === 'card' && t.paymentMethod.toUpperCase() === 'CARD') ||
         (method.toLowerCase() === 'credit' && (t.paymentMethod.toUpperCase() === 'CREDIT' || t.paymentMethod.toUpperCase() === 'ON CREDIT'));
-      return isMethodMatch && isPaidOnlyStatus(t.status);
+      return isMethodMatch && isRevenueSaleStatus(t.status);
     })
     .reduce((acc, t) => acc + Math.max(0, t.total), 0);
 };

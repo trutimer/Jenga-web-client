@@ -17,14 +17,18 @@ export const customerService = {
   async getAllCustomers(params?: {
     branchId?: string;
     type?: CustomerType;
+    status?: string;
     search?: string;
+    debtorsOnly?: boolean;
     page?: number;
     size?: number;
   }): Promise<PageResponse<Customer>> {
     const query = new URLSearchParams();
     if (params?.branchId) query.append('branchId', params.branchId);
     if (params?.type) query.append('type', params.type);
+    if (params?.status) query.append('status', params.status);
     if (params?.search) query.append('search', params.search);
+    if (params?.debtorsOnly) query.append('debtorsOnly', 'true');
     query.append('page', (params?.page ?? 0).toString());
     query.append('size', (params?.size ?? 10).toString());
 

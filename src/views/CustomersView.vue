@@ -55,7 +55,6 @@
         </div>
         <div class="mt-3">
           <span class="text-lg sm:text-xl lg:text-lg xl:text-xl 2xl:text-2xl font-black text-primary tracking-tight amount-kpi">{{ stats.totalCount }}</span>
-          <span class="text-xs font-semibold text-on-surface-variant/70 ml-2">{{ $t('customers.activeCount', { count: stats.activeCount }) }}</span>
         </div>
       </div>
 
@@ -109,12 +108,12 @@
         />
       </div>
 
-      <div class="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+      <div class="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto flex-wrap">
         <!-- Type Dropdown -->
         <div class="relative w-full sm:w-44 shrink-0">
           <select
             v-model="selectedType"
-            @change="fetchCustomers"
+            @change="onFilterChange"
             class="w-full h-11 px-3.5 rounded-xl border border-outline-variant bg-surface focus:outline-none focus:border-primary text-sm font-semibold appearance-none cursor-pointer text-on-surface"
           >
             <option value="ALL">{{ $t('customers.allTypes') }}</option>
@@ -128,7 +127,7 @@
         <div class="relative w-full sm:w-36 shrink-0">
           <select
             v-model="selectedStatus"
-            @change="fetchCustomers"
+            @change="onFilterChange"
             class="w-full h-11 px-3.5 rounded-xl border border-outline-variant bg-surface focus:outline-none focus:border-primary text-sm font-semibold appearance-none cursor-pointer text-on-surface"
           >
             <option value="ALL">{{ $t('customers.allStatus') }}</option>
@@ -138,9 +137,23 @@
           <div class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-on-surface-variant/60 text-xs font-bold font-mono">▼</div>
         </div>
 
+        <!-- Outstanding Balance / Debtors Filter Dropdown -->
+        <div class="relative w-full sm:w-56 shrink-0">
+          <select
+            v-model="selectedBalanceFilter"
+            @change="onFilterChange"
+            class="w-full h-11 px-3.5 pr-8 rounded-xl border focus:outline-none focus:border-primary text-sm font-semibold appearance-none cursor-pointer transition-colors"
+            :class="selectedBalanceFilter === 'DEBTORS_ONLY' ? 'border-primary bg-primary/5 text-primary' : 'border-outline-variant bg-surface text-on-surface'"
+          >
+            <option value="ALL">{{ $t('customers.allBalances') }}</option>
+            <option value="DEBTORS_ONLY">{{ $t('customers.debtorsOnly') }}</option>
+          </select>
+          <div class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-on-surface-variant/60 text-xs font-bold font-mono">▼</div>
+        </div>
+
         <!-- Reset Filters button -->
         <button
-          v-if="searchQuery || selectedType !== 'ALL' || selectedStatus !== 'ALL'"
+          v-if="searchQuery || selectedType !== 'ALL' || selectedStatus !== 'ALL' || selectedBalanceFilter !== 'ALL'"
           @click="resetFilters"
           class="h-11 px-4 rounded-xl text-primary border border-primary/20 hover:bg-primary/5 text-sm font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-all bg-white"
           :title="$t('suppliers.resetFilters')"
@@ -167,7 +180,10 @@
               <th class="py-4.5 px-6 min-w-[200px]">{{ $t('customers.tableContactInfo') }}</th>
               <th class="py-4.5 px-6 min-w-[140px]">{{ $t('customers.tableTinVrn') }}</th>
               <th class="py-4.5 px-6 min-w-[150px]">{{ $t('customers.tableCreditLimit') }}</th>
-              <th class="py-4.5 px-6 min-w-[160px]">{{ $t('customers.tableOutstanding') }}</th>
+              <th class="py-4.5 px-6 min-w-[160px]" :class="selectedBalanceFilter === 'DEBTORS_ONLY' ? 'text-primary' : ''">
+                {{ $t('customers.tableOutstanding') }}
+                <span v-if="selectedBalanceFilter === 'DEBTORS_ONLY'" class="ml-1 font-black">↓</span>
+              </th>
               <th class="py-4.5 px-6 min-w-[100px]">{{ $t('customers.tableStatus') }}</th>
               <th class="py-4.5 px-6 text-right min-w-[140px]">{{ $t('customers.tableActions') }}</th>
             </tr>
@@ -627,12 +643,19 @@
               required
               class="w-full h-10 px-3 rounded-xl border border-outline-variant bg-surface focus:outline-none focus:border-primary text-sm font-semibold"
             >
-              <option value="CASH">{{ $t('checkout.cash') }}</option>
-              <option value="CARD">{{ $t('checkout.card') }}</option>
+              <option v-if="isCashier" value="CASH">{{ $t('checkout.cash') }}</option>
               <option value="MOBILE_MONEY">{{ $t('checkout.mpesa') }}</option>
               <option value="BANK_TRANSFER">{{ $t('inventory.bankTransfer') }}</option>
+              <option value="CARD">{{ $t('checkout.card') }}</option>
               <option value="CHEQUE">{{ $t('customers.cheque') }}</option>
             </select>
+            <p v-if="!isCashier" class="text-[11px] text-on-surface-variant mt-1">
+              Cash payments can only be received by a Cashier with an active open shift.
+            </p>
+            <p v-else-if="paymentForm.paymentMethod === 'CASH' && !vm.currentShift.value" class="text-[11px] text-error font-semibold mt-1 flex items-center gap-1">
+              <AlertCircle class="w-3.5 h-3.5 shrink-0" />
+              Open a register shift before receiving cash payments.
+            </p>
           </div>
         </div>
 
@@ -1048,6 +1071,7 @@ const isSubmitting = ref<boolean>(false);
 const searchQuery = ref<string>('');
 const selectedType = ref<string>('ALL');
 const selectedStatus = ref<string>('ALL');
+const selectedBalanceFilter = ref<'ALL' | 'DEBTORS_ONLY'>('ALL');
 const currentPage = ref<number>(0);
 const pageSize = ref<number>(10);
 const totalElements = ref<number>(0);
@@ -1059,12 +1083,11 @@ let debounceTimer: any = null;
 // Stats
 const stats = computed(() => {
   const totalCount = totalElements.value;
-  const activeCount = customers.value.filter(c => c.status === 'ACTIVE').length;
   const companyCount = customers.value.filter(c => c.customerType === 'COMPANY').length;
   const totalOutstanding = customers.value.reduce((acc, c) => acc + (c.outstandingBalance || 0), 0);
   const totalCreditLimit = customers.value.reduce((acc, c) => acc + (c.creditLimit || 0), 0);
 
-  return { totalCount, activeCount, companyCount, totalOutstanding, totalCreditLimit };
+  return { totalCount, companyCount, totalOutstanding, totalCreditLimit };
 });
 
 // Modals State
@@ -1155,6 +1178,8 @@ const fetchCustomers = async () => {
     const res = await customerService.getAllCustomers({
       search: searchQuery.value || undefined,
       type: selectedType.value !== 'ALL' ? (selectedType.value as CustomerType) : undefined,
+      status: selectedStatus.value !== 'ALL' ? selectedStatus.value : undefined,
+      debtorsOnly: selectedBalanceFilter.value === 'DEBTORS_ONLY' ? true : undefined,
       page: currentPage.value,
       size: pageSize.value
     });
@@ -1169,6 +1194,11 @@ const fetchCustomers = async () => {
   }
 };
 
+const onFilterChange = () => {
+  currentPage.value = 0;
+  fetchCustomers();
+};
+
 const debouncedFetch = () => {
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
@@ -1181,6 +1211,7 @@ const resetFilters = () => {
   searchQuery.value = '';
   selectedType.value = 'ALL';
   selectedStatus.value = 'ALL';
+  selectedBalanceFilter.value = 'ALL';
   currentPage.value = 0;
   fetchCustomers();
 };
@@ -1421,12 +1452,20 @@ const saveCustomer = async () => {
   }
 };
 
+const isCashier = computed(() => {
+  const role = (vm.userRole.value || localStorage.getItem('cashierRole') || '').toUpperCase();
+  return role === 'CASHIER';
+});
+
 const openRecordPaymentModal = (c?: Customer) => {
+  if (isCashier.value) {
+    vm.fetchCurrentShift();
+  }
   paymentForm.value = {
     customerId: c?.id || (customers.value[0]?.id || ''),
     invoiceId: '',
     amount: c?.outstandingBalance || 0,
-    paymentMethod: 'CASH',
+    paymentMethod: isCashier.value ? 'CASH' : 'MOBILE_MONEY',
     referenceNumber: '',
     notes: ''
   };
@@ -1455,6 +1494,20 @@ const savePayment = async () => {
     return;
   }
 
+  if (paymentForm.value.paymentMethod === 'CASH') {
+    if (!isCashier.value) {
+      showToast('Cash payments can only be received by a Cashier with an active open shift.', 'error');
+      return;
+    }
+    if (!vm.currentShift.value) {
+      await vm.fetchCurrentShift();
+      if (!vm.currentShift.value) {
+        showToast('No active open shift found. Please open a shift before receiving cash payments.', 'error');
+        return;
+      }
+    }
+  }
+
   const rawBranchId = localStorage.getItem('branchId') || vm.activeBranchId?.value || '';
   const selectedCust = customers.value.find(c => c.id === paymentForm.value.customerId);
   const targetBranchId = (rawBranchId && rawBranchId !== 'null' && rawBranchId !== 'undefined' && rawBranchId.trim() !== '')
@@ -1478,6 +1531,10 @@ const savePayment = async () => {
       referenceNumber: paymentForm.value.referenceNumber,
       notes: paymentForm.value.notes
     });
+
+    if (isCashier.value) {
+      await vm.fetchCurrentShift();
+    }
 
     showToast(t('customers.paymentRecordedSuccess'), 'success');
     showPaymentModal.value = false;

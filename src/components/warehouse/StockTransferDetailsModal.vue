@@ -95,23 +95,31 @@
                 <tr v-for="it in transfer.items" :key="it.productId" class="hover:bg-surface-container-low/40">
                   <td class="py-2.5 px-3">
                     <span class="font-bold text-on-surface block truncate max-w-[200px]">{{ it.productName }}</span>
-                    <span class="text-[10px] font-mono text-outline block">{{ it.productSku || it.sku || it.productBarcode || it.barcode || '' }}</span>
+                    <span class="text-[10px] font-mono text-outline block">
+                      {{ it.productSku || it.sku || it.productBarcode || it.barcode || '' }}
+                      <template v-if="(it.conversionFactor || 1) > 1">
+                        <span v-if="it.productSku || it.sku || it.productBarcode || it.barcode"> • </span>1 Bulk = {{ it.conversionFactor }} pcs
+                      </template>
+                    </span>
                   </td>
                   <td class="py-2.5 px-2 text-right font-mono font-bold text-on-surface">
-                    {{ it.requestedQuantity }}
+                    <span>{{ it.requestedQuantity }}<template v-if="(it.conversionFactor || 1) > 1"> pcs</template></span>
+                    <span v-if="(it.conversionFactor || 1) > 1 && ((it.bulkQuantity || 0) > 0 || (it.pieceQuantity || 0) > 0)" class="block text-[10px] font-normal text-outline">
+                      {{ formatBulkPieceBreakdown(it.bulkQuantity, it.pieceQuantity) }}
+                    </span>
                   </td>
                   <td class="py-2.5 px-2 text-right font-mono text-amber-600 font-bold">
-                    {{ it.dispatchedQuantity ?? it.requestedQuantity }}
+                    {{ it.dispatchedQuantity ?? it.requestedQuantity }}<template v-if="(it.conversionFactor || 1) > 1"> pcs</template>
                   </td>
                   <td class="py-2.5 px-2 text-right font-mono font-bold">
                     <span :class="(it.receivedQuantity ?? 0) > 0 || transfer.status === 'COMPLETED' ? 'text-emerald-600' : 'text-outline'">
-                      {{ it.receivedQuantity !== undefined && it.receivedQuantity !== null ? it.receivedQuantity : '-' }}
+                      {{ it.receivedQuantity !== undefined && it.receivedQuantity !== null ? it.receivedQuantity : '-' }}<template v-if="(it.conversionFactor || 1) > 1 && it.receivedQuantity !== undefined && it.receivedQuantity !== null"> pcs</template>
                     </span>
                     <span
                       v-if="transfer.status === 'PARTIALLY_RECEIVED' && getItemRemaining(it) > 0"
                       class="text-[10px] font-mono text-purple-600 block"
                     >
-                      {{ getItemRemaining(it) }} in transit
+                      {{ getItemRemaining(it) }}<template v-if="(it.conversionFactor || 1) > 1"> pcs</template> in transit
                     </span>
                     <span
                       v-if="(it.returnedQuantity ?? 0) > 0"
@@ -127,10 +135,25 @@
                     </span>
                   </td>
                   <td class="py-2.5 px-3 text-right font-mono text-on-surface-variant">
-                    TZS {{ it.unitCost?.toLocaleString() || 0 }}
+                    <template v-if="(it.conversionFactor || 1) > 1">
+                      <template v-if="(it.bulkQuantity || 0) > 0 && (it.pieceQuantity || 0) > 0">
+                        <span class="block text-on-surface font-semibold">TZS {{ (it.bulkUnitCost || 0).toLocaleString() }} / bulk</span>
+                        <span class="block text-[10px] text-outline">+ TZS {{ (it.unitCost || 0).toLocaleString() }} / pc</span>
+                      </template>
+                      <template v-else-if="(it.bulkQuantity || 0) > 0">
+                        <span class="block text-on-surface font-semibold">TZS {{ (it.bulkUnitCost || 0).toLocaleString() }} / bulk</span>
+                        <span class="block text-[10px] text-outline">(TZS {{ (it.unitCost || 0).toLocaleString() }} / pc)</span>
+                      </template>
+                      <template v-else>
+                        <span class="block text-on-surface font-semibold">TZS {{ (it.unitCost || 0).toLocaleString() }} / pc</span>
+                      </template>
+                    </template>
+                    <template v-else>
+                      TZS {{ it.unitCost?.toLocaleString() || 0 }}
+                    </template>
                   </td>
                   <td class="py-2.5 px-3 text-right font-mono font-bold text-primary">
-                    TZS {{ ((it.requestedQuantity || 0) * (it.unitCost || 0)).toLocaleString() }}
+                    TZS {{ (it.totalCost ?? ((it.requestedQuantity || 0) * (it.unitCost || 0))).toLocaleString() }}
                   </td>
                 </tr>
               </tbody>
@@ -182,16 +205,43 @@
             <div 
               v-for="it in receiptForm.items" 
               :key="it.productId"
-              class="flex items-center justify-between gap-3 p-2.5 bg-surface rounded-lg border border-outline-variant text-xs"
+              class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2.5 bg-surface rounded-lg border border-outline-variant text-xs"
             >
               <div class="min-w-0 flex-1">
                 <span class="font-bold text-on-surface truncate block">{{ it.productName }}</span>
                 <span class="text-[10px] font-mono text-on-surface-variant">
-                  In transit: <strong>{{ it.maxReceivable }}</strong>
+                  In transit: <strong>{{ it.maxReceivable }}<template v-if="it.conversionFactor > 1"> pcs</template></strong>
+                  <template v-if="it.conversionFactor > 1"> (1 Bulk = {{ it.conversionFactor }} pcs)</template>
                   <template v-if="it.alreadyReceived > 0"> • Already received: {{ it.alreadyReceived }}</template>
                 </span>
               </div>
-              <div class="flex items-center gap-1.5 shrink-0">
+              <div v-if="it.conversionFactor > 1" class="flex items-center gap-1.5 shrink-0">
+                <div class="flex flex-col items-center">
+                  <span class="text-[9px] font-mono text-outline uppercase">Bulk</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    v-model.number="it.bulkQuantity"
+                    @input="syncReceiptItemPieces(it)"
+                    class="w-14 px-1.5 py-1 rounded border border-outline-variant text-center font-mono font-bold text-xs outline-none focus:border-primary"
+                  />
+                </div>
+                <span class="text-outline font-bold mt-3">+</span>
+                <div class="flex flex-col items-center">
+                  <span class="text-[9px] font-mono text-outline uppercase">Pcs</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    v-model.number="it.pieceQuantity"
+                    @input="syncReceiptItemPieces(it)"
+                    class="w-14 px-1.5 py-1 rounded border border-outline-variant text-center font-mono font-bold text-xs outline-none focus:border-primary"
+                  />
+                </div>
+                <span class="text-[11px] font-mono text-primary font-bold mt-3">= {{ it.receivedQuantity }} / {{ it.maxReceivable }} pcs</span>
+              </div>
+              <div v-else class="flex items-center gap-1.5 shrink-0">
                 <span class="text-[11px] text-outline">Receive now:</span>
                 <input 
                   type="number"
@@ -444,6 +494,9 @@ const errorMessage = ref('');
 interface ReceiptItemInput {
   productId: string;
   productName: string;
+  conversionFactor: number;
+  bulkQuantity: number;
+  pieceQuantity: number;
   maxReceivable: number;
   alreadyReceived: number;
   receivedQuantity: number;
@@ -468,6 +521,21 @@ watch(
     cancelReason.value = '';
   }
 );
+
+const formatBulkPieceBreakdown = (bulk?: number, pcs?: number): string => {
+  const b = Number(bulk || 0);
+  const p = Number(pcs || 0);
+  if (b > 0 && p > 0) return `${b} bulk + ${p} pcs`;
+  if (b > 0) return `${b} bulk`;
+  if (p > 0) return `${p} pcs`;
+  return '';
+};
+
+const syncReceiptItemPieces = (it: ReceiptItemInput) => {
+  const bulk = Math.max(0, Number(it.bulkQuantity || 0));
+  const pcs = Math.max(0, Number(it.pieceQuantity || 0));
+  it.receivedQuantity = Number((bulk * it.conversionFactor + pcs).toFixed(2));
+};
 
 const getItemRemaining = (it: StockTransferItem): number => {
   if (it.remainingQuantity !== undefined && it.remainingQuantity !== null) {
@@ -502,9 +570,17 @@ const initiateReceiptConfirmation = () => {
   receiptForm.items = (props.transfer.items || [])
     .map(it => {
       const maxReceivable = getItemRemaining(it);
+      const convFactor = Math.max(1, Number(it.conversionFactor || 1));
+      const bulkQuantity = convFactor > 1 ? Math.floor(maxReceivable / convFactor) : 0;
+      const pieceQuantity = convFactor > 1
+        ? Number((maxReceivable - bulkQuantity * convFactor).toFixed(2))
+        : maxReceivable;
       return {
         productId: it.productId,
         productName: it.productName || 'Product',
+        conversionFactor: convFactor,
+        bulkQuantity,
+        pieceQuantity,
         maxReceivable,
         alreadyReceived: Number(it.receivedQuantity ?? 0),
         receivedQuantity: maxReceivable
@@ -518,6 +594,10 @@ const handleExecuteConfirm = async () => {
   errorMessage.value = '';
 
   for (const it of receiptForm.items) {
+    if (it.conversionFactor > 1 && (Number(it.bulkQuantity || 0) < 0 || Number(it.pieceQuantity || 0) < 0)) {
+      errorMessage.value = `Invalid bulk or piece quantity for ${it.productName}. Quantities cannot be negative.`;
+      return;
+    }
     const qty = Number(it.receivedQuantity);
     if (!Number.isFinite(qty) || qty < 0) {
       errorMessage.value = `Invalid received quantity for ${it.productName}. Quantity cannot be negative.`;

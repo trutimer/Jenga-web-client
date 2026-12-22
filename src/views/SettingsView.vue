@@ -835,36 +835,35 @@
                   </div>
 
                   <!-- Action Buttons -->
-                  <div class="flex items-center gap-2 shrink-0 self-end md:self-center">
-                    <!-- View details link if PO -->
-                    <router-link
-                      v-if="req.actionType === 'PURCHASE_ORDER' && req.entityId"
-                      :to="`/purchases/orders/${req.entityId}`"
-                      class="px-3 py-2 rounded-lg text-xs font-bold bg-surface-container-high hover:bg-surface-container-highest text-on-surface transition-colors flex items-center gap-1.5 no-underline border border-outline-variant/40"
+                  <div class="flex items-center gap-2 flex-wrap shrink-0 self-end md:self-center">
+                    <button
+                      type="button"
+                      @click="openDetailsModal(req)"
+                      class="px-3 py-2 rounded-lg text-xs font-bold bg-surface-container-high hover:bg-surface-container-highest text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer border border-outline-variant/40"
                     >
-                      <ExternalLink class="w-3.5 h-3.5" />
-                      <span>View PO</span>
-                    </router-link>
+                      <Eye class="w-3.5 h-3.5 text-primary" />
+                      <span>View Details</span>
+                    </button>
 
-                      <button
-                        v-if="canApproveMakerChecker"
-                        type="button"
-                        @click="openDecisionModal(req, 'reject')"
-                        class="px-3.5 py-2 rounded-lg text-xs font-bold bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 border border-rose-500/20 transition-colors flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <X class="w-3.5 h-3.5" />
-                        <span>Reject</span>
-                      </button>
+                    <button
+                      v-if="canApproveMakerChecker"
+                      type="button"
+                      @click="openDecisionModal(req, 'reject')"
+                      class="px-3.5 py-2 rounded-lg text-xs font-bold bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 border border-rose-500/20 transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <X class="w-3.5 h-3.5" />
+                      <span>Reject</span>
+                    </button>
 
-                      <button
-                        v-if="canApproveMakerChecker"
-                        type="button"
-                        @click="openDecisionModal(req, 'approve')"
-                        class="px-3.5 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors flex items-center gap-1.5 cursor-pointer border-0 shadow-xs"
-                      >
-                        <CheckCircle2 class="w-3.5 h-3.5" />
-                        <span>Approve</span>
-                      </button>
+                    <button
+                      v-if="canApproveMakerChecker"
+                      type="button"
+                      @click="openDecisionModal(req, 'approve')"
+                      class="px-3.5 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors flex items-center gap-1.5 cursor-pointer border-0 shadow-xs"
+                    >
+                      <CheckCircle2 class="w-3.5 h-3.5" />
+                      <span>Approve</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -894,6 +893,16 @@
                   </div>
                   <div v-if="activeRequest.description" class="pt-1 text-[11px] text-on-surface-variant border-t border-outline-variant/40">
                     {{ activeRequest.description }}
+                  </div>
+                  <div class="pt-1.5 border-t border-outline-variant/40 flex justify-end">
+                    <button
+                      type="button"
+                      @click="inspectFromDecisionModal"
+                      class="text-[11px] font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer bg-transparent border-0 p-0"
+                    >
+                      <Eye class="w-3.5 h-3.5" />
+                      <span>View Full Request & Product Details</span>
+                    </button>
                   </div>
                 </div>
 
@@ -948,6 +957,20 @@
                 </button>
               </template>
             </Modal>
+
+            <!-- Request Full Details Modal -->
+            <MakerCheckerRequestDetailsModal
+              :is-open="showDetailsModal"
+              :on-close="() => { showDetailsModal = false; }"
+              :request="detailsRequest"
+              :details="requestDetails"
+              :is-loading="isLoadingDetails"
+              :can-approve="canApproveMakerChecker"
+              :action-label="detailsRequest ? getActionLabel(detailsRequest.actionType) : ''"
+              :currency-code="storeCurrency || 'TZS'"
+              @approve="handleApproveFromDetails"
+              @reject="handleRejectFromDetails"
+            />
             </template>
 
           </div>
@@ -2416,6 +2439,7 @@ import { showToast } from '../services/toastService';
 import { t } from '../i18n';
 import LanguageSelector from '../components/common/LanguageSelector.vue';
 import Modal from '../components/common/Modal.vue';
+import MakerCheckerRequestDetailsModal from '../components/settings/MakerCheckerRequestDetailsModal.vue';
 import TurnstileWidget from '../components/common/TurnstileWidget.vue';
 import MoneyInput from '../components/common/MoneyInput.vue';
 import QRCode from 'qrcode';
@@ -2473,7 +2497,7 @@ import { branchPricingService } from '../services/branchPricingService';
 import { desktopNotificationService } from '../services/desktopNotificationService';
 import { isElectron } from '../services/offlineSalesService';
 import { useNotificationViewModel } from '../viewmodels/useNotificationViewModel';
-import type { StoreApprovalPolicy, MakerCheckerRequest, MakerCheckerAction, UserRole, StoreBranchResponse, BranchDiscountRule } from '../models/types';
+import type { StoreApprovalPolicy, MakerCheckerRequest, MakerCheckerRequestDetails, MakerCheckerAction, UserRole, StoreBranchResponse, BranchDiscountRule } from '../models/types';
 
 const router = useRouter();
 const route = useRoute();
@@ -3170,6 +3194,12 @@ const activeRequest = ref<MakerCheckerRequest | null>(null);
 const decisionNotes = ref('');
 const isSubmittingDecision = ref(false);
 
+// Details modal state
+const showDetailsModal = ref(false);
+const detailsRequest = ref<MakerCheckerRequest | null>(null);
+const requestDetails = ref<MakerCheckerRequestDetails | null>(null);
+const isLoadingDetails = ref(false);
+
 const getActionLabel = (action: MakerCheckerAction): string => {
   switch (action) {
     case 'PURCHASE_ORDER': return t('settings.actionPurchaseOrder');
@@ -3178,6 +3208,7 @@ const getActionLabel = (action: MakerCheckerAction): string => {
     case 'CREDIT_SALE': return t('settings.actionCreditSale');
     case 'EXPENSE_PAYOUT': return t('settings.actionExpensePayout');
     case 'STOCK_ADJUSTMENT': return t('settings.actionStockAdjustment');
+    case 'STOCK_TRANSFER': return 'Stock Transfers';
     case 'SALE_DISCOUNT': return 'Checkout Discounts & Overrides';
     default: return action;
   }
@@ -3191,6 +3222,7 @@ const getActionDesc = (action: MakerCheckerAction): string => {
     case 'CREDIT_SALE': return t('settings.actionCreditSaleDesc');
     case 'EXPENSE_PAYOUT': return t('settings.actionExpensePayoutDesc');
     case 'STOCK_ADJUSTMENT': return t('settings.actionStockAdjustmentDesc');
+    case 'STOCK_TRANSFER': return 'Require dual-authorization before transferring stock between branches or warehouses.';
     case 'SALE_DISCOUNT': return 'Require dual-authorization when cashier discounts exceed allowed limit or price is below purchase cost.';
     default: return '';
   }
@@ -3440,6 +3472,37 @@ const handleDeletePromoRule = async (id: string) => {
   } catch (err: any) {
     showToast('Failed to delete promotional rule: ' + (err.message || 'Server error'), 'error');
   }
+};
+
+const openDetailsModal = async (req: MakerCheckerRequest) => {
+  detailsRequest.value = req;
+  requestDetails.value = null;
+  showDetailsModal.value = true;
+  isLoadingDetails.value = true;
+  try {
+    requestDetails.value = await makerCheckerService.getRequestDetails(req);
+  } catch (err: any) {
+    showToast(err.message || 'Failed to load full request details', 'error');
+  } finally {
+    isLoadingDetails.value = false;
+  }
+};
+
+const handleApproveFromDetails = (req: MakerCheckerRequest) => {
+  showDetailsModal.value = false;
+  openDecisionModal(req, 'approve');
+};
+
+const handleRejectFromDetails = (req: MakerCheckerRequest) => {
+  showDetailsModal.value = false;
+  openDecisionModal(req, 'reject');
+};
+
+const inspectFromDecisionModal = () => {
+  if (!activeRequest.value) return;
+  const target = activeRequest.value;
+  showDecisionModal.value = false;
+  openDetailsModal(target);
 };
 
 const openDecisionModal = (req: MakerCheckerRequest, type: 'approve' | 'reject') => {

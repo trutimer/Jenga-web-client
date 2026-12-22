@@ -209,10 +209,15 @@
                   </div>
                   <div class="text-right shrink-0">
                     <span class="font-bold text-primary font-mono block">
-                      Avail: {{ getAvailableSourceQty(p.id) }} {{ p.unitOfMeasure || 'PCS' }}
+                      Avail: {{ formatAvailableStock(p) }}
                     </span>
-                    <span class="text-[10px] font-mono text-outline">
-                      Cost: TZS {{ p.cost?.toLocaleString() || 0 }}
+                    <span class="text-[10px] font-mono text-outline block">
+                      <template v-if="getProductConversionFactor(p) > 1">
+                        Bulk: TZS {{ getProductBulkCost(p).toLocaleString() }} (×{{ getProductConversionFactor(p) }}) • Pc: TZS {{ getProductPieceCost(p).toLocaleString() }}
+                      </template>
+                      <template v-else>
+                        Cost: TZS {{ getProductBulkCost(p).toLocaleString() }}
+                      </template>
                     </span>
                   </div>
                 </button>
@@ -244,28 +249,90 @@
                   <tr v-for="(it, idx) in items" :key="it.productId" class="hover:bg-surface-container-low/40">
                     <td class="py-2.5 px-3">
                       <span class="font-bold text-on-surface block truncate max-w-[160px]">{{ it.productName }}</span>
-                      <span class="text-[10px] font-mono text-outline block">{{ it.barcode || it.sku || '' }}</span>
+                      <span class="text-[10px] font-mono text-outline block">
+                        {{ it.barcode || it.sku || '' }}
+                        <template v-if="it.conversionFactor > 1">
+                          <span v-if="it.barcode || it.sku"> • </span>1 Bulk = {{ it.conversionFactor }} pcs
+                        </template>
+                      </span>
                     </td>
                     <td class="py-2.5 px-2 text-right font-mono font-bold text-on-surface-variant">
-                      {{ getAvailableSourceQty(it.productId) }}
+                      <span>{{ getAvailableSourceQty(it.productId) }} pcs</span>
+                      <span v-if="it.conversionFactor > 1" class="block text-[10px] font-normal text-outline">
+                        ({{ formatPiecesAsBulkPcs(getAvailableSourceQty(it.productId), it.conversionFactor) }})
+                      </span>
                     </td>
                     <td class="py-2.5 px-3 text-center">
+                      <div v-if="it.conversionFactor > 1" class="flex flex-col items-center gap-1">
+                        <div class="flex items-center gap-1.5">
+                          <div class="flex flex-col items-center">
+                            <span class="text-[9px] font-mono font-bold text-on-surface-variant uppercase">Bulk (×{{ it.conversionFactor }})</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              v-model.number="it.bulkQuantity"
+                              class="w-16 px-1.5 py-1 rounded-lg border text-center font-mono text-xs font-bold focus:border-primary outline-none"
+                              :class="isItemQtyInvalid(it)
+                                ? 'border-error bg-error/10 text-error'
+                                : 'border-outline-variant bg-surface text-on-surface'"
+                            />
+                          </div>
+                          <span class="text-outline font-bold mt-3">+</span>
+                          <div class="flex flex-col items-center">
+                            <span class="text-[9px] font-mono font-bold text-on-surface-variant uppercase">Pcs</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              v-model.number="it.pieceQuantity"
+                              class="w-16 px-1.5 py-1 rounded-lg border text-center font-mono text-xs font-bold focus:border-primary outline-none"
+                              :class="isItemQtyInvalid(it)
+                                ? 'border-error bg-error/10 text-error'
+                                : 'border-outline-variant bg-surface text-on-surface'"
+                            />
+                          </div>
+                        </div>
+                        <span
+                          class="text-[10px] font-mono font-semibold"
+                          :class="getDraftTotalPieces(it) > getAvailableSourceQty(it.productId) ? 'text-error' : 'text-primary'"
+                        >
+                          = {{ getDraftTotalPieces(it) }} pcs total
+                        </span>
+                      </div>
                       <input 
+                        v-else
                         type="number"
                         min="0.01"
                         step="any"
                         v-model.number="it.requestedQuantity"
                         class="w-20 px-2 py-1 rounded-lg border text-center font-mono text-xs font-bold focus:border-primary outline-none"
-                        :class="it.requestedQuantity > getAvailableSourceQty(it.productId) 
+                        :class="isItemQtyInvalid(it) 
                           ? 'border-error bg-error/10 text-error' 
                           : 'border-outline-variant bg-surface text-on-surface'"
                       />
                     </td>
                     <td class="py-2.5 px-2 text-right font-mono text-on-surface-variant">
-                      TZS {{ it.unitCost.toLocaleString() }}
+                      <template v-if="it.conversionFactor > 1">
+                        <template v-if="Number(it.bulkQuantity || 0) > 0 && Number(it.pieceQuantity || 0) > 0">
+                          <span class="block text-on-surface font-semibold">TZS {{ it.bulkUnitCost.toLocaleString() }} / bulk</span>
+                          <span class="block text-[10px] text-outline">+ TZS {{ it.pieceUnitCost.toLocaleString() }} / pc</span>
+                        </template>
+                        <template v-else-if="Number(it.bulkQuantity || 0) > 0">
+                          <span class="block text-on-surface font-semibold">TZS {{ it.bulkUnitCost.toLocaleString() }} / bulk</span>
+                          <span class="block text-[10px] text-outline">(TZS {{ it.pieceUnitCost.toLocaleString() }} / pc)</span>
+                        </template>
+                        <template v-else>
+                          <span class="block text-on-surface font-semibold">TZS {{ it.pieceUnitCost.toLocaleString() }} / pc</span>
+                          <span class="block text-[10px] text-outline">({{ it.bulkUnitCost.toLocaleString() }} ÷ {{ it.conversionFactor }})</span>
+                        </template>
+                      </template>
+                      <template v-else>
+                        TZS {{ it.bulkUnitCost.toLocaleString() }}
+                      </template>
                     </td>
                     <td class="py-2.5 px-2 text-right font-mono font-bold text-primary">
-                      TZS {{ (it.requestedQuantity * it.unitCost).toLocaleString() }}
+                      TZS {{ getDraftLineTotal(it).toLocaleString() }}
                     </td>
                     <td class="py-2.5 px-2 text-center">
                       <button
@@ -442,8 +509,12 @@ interface TransferDraftItem {
   productName: string;
   barcode?: string;
   sku?: string;
+  conversionFactor: number;
+  bulkQuantity: number;
+  pieceQuantity: number;
   requestedQuantity: number;
-  unitCost: number;
+  bulkUnitCost: number;
+  pieceUnitCost: number;
 }
 
 const items = ref<TransferDraftItem[]>([]);
@@ -528,8 +599,70 @@ const canProceedToStep2 = computed(() =>
   !!sourceLocationId.value && !!destinationLocationId.value && sourceLocationId.value !== destinationLocationId.value
 );
 
+const getProductConversionFactor = (p: Product): number => {
+  const stockItem = sourceStockMap.value[p.id];
+  return Math.max(1, Number(p.conversionFactor || stockItem?.conversionFactor || 1));
+};
+
+const getProductBulkCost = (p: Product): number => {
+  const stockItem = sourceStockMap.value[p.id];
+  return Number(stockItem?.bulkCostPrice ?? p.costPrice ?? p.cost ?? 0);
+};
+
+const getProductPieceCost = (p: Product): number => {
+  const conv = getProductConversionFactor(p);
+  const bulk = getProductBulkCost(p);
+  return conv > 1 ? Number((bulk / conv).toFixed(2)) : bulk;
+};
+
+const formatPiecesAsBulkPcs = (totalPieces: number, convFactor: number): string => {
+  if (convFactor <= 1) return `${totalPieces} pcs`;
+  const bulk = Math.floor(totalPieces / convFactor);
+  const remPcs = Number((totalPieces - bulk * convFactor).toFixed(2));
+  if (bulk > 0 && remPcs > 0) return `${bulk} bulk + ${remPcs} pcs`;
+  if (bulk > 0) return `${bulk} bulk`;
+  return `${remPcs} pcs`;
+};
+
+const formatAvailableStock = (p: Product): string => {
+  const qty = getAvailableSourceQty(p.id);
+  const conv = getProductConversionFactor(p);
+  if (conv > 1) {
+    return `${qty} pcs (${formatPiecesAsBulkPcs(qty, conv)})`;
+  }
+  return `${qty} ${p.unitOfMeasure || 'PCS'}`;
+};
+
+const getDraftTotalPieces = (it: TransferDraftItem): number => {
+  if (it.conversionFactor > 1) {
+    const bulk = Math.max(0, Number(it.bulkQuantity || 0));
+    const pcs = Math.max(0, Number(it.pieceQuantity || 0));
+    return Number((bulk * it.conversionFactor + pcs).toFixed(2));
+  }
+  return Math.max(0, Number(it.requestedQuantity || 0));
+};
+
+const getDraftLineTotal = (it: TransferDraftItem): number => {
+  if (it.conversionFactor > 1) {
+    const bulk = Math.max(0, Number(it.bulkQuantity || 0));
+    const pcs = Math.max(0, Number(it.pieceQuantity || 0));
+    const exactPieceCost = it.bulkUnitCost / it.conversionFactor;
+    return Number(((bulk * it.bulkUnitCost) + (pcs * exactPieceCost)).toFixed(2));
+  }
+  return Number((Math.max(0, Number(it.requestedQuantity || 0)) * it.bulkUnitCost).toFixed(2));
+};
+
+const isItemQtyInvalid = (it: TransferDraftItem): boolean => {
+  const total = getDraftTotalPieces(it);
+  if (total <= 0) return true;
+  if (it.conversionFactor > 1 && (Number(it.bulkQuantity || 0) < 0 || Number(it.pieceQuantity || 0) < 0)) {
+    return true;
+  }
+  return total > getAvailableSourceQty(it.productId);
+};
+
 const canProceedToStep3 = computed(() => 
-  canProceedToStep2.value && items.value.length > 0 && items.value.every(it => it.requestedQuantity > 0)
+  canProceedToStep2.value && items.value.length > 0 && items.value.every(it => !isItemQtyInvalid(it))
 );
 
 const searchResults = computed(() => {
@@ -543,19 +676,28 @@ const searchResults = computed(() => {
     productById.set(p.id, p);
   }
   for (const s of Object.values(sourceStockMap.value)) {
-    if (!productById.has(s.productId)) {
+    const existing = productById.get(s.productId);
+    if (!existing) {
       productById.set(s.productId, {
         id: s.productId,
         name: s.productName,
         barcode: s.barcode || '',
         sku: s.sku || undefined,
         price: 0,
-        cost: Number(s.costPrice) || 0,
+        cost: Number(s.bulkCostPrice ?? s.costPrice) || 0,
+        costPrice: Number(s.bulkCostPrice ?? s.costPrice) || 0,
+        conversionFactor: Number(s.conversionFactor || 1),
         stock: Number(s.availableQuantity) || 0,
         category: '',
         minStock: 0,
         status: Number(s.availableQuantity) > 0 ? 'In Stock' : 'Out of Stock',
         supplier: ''
+      });
+    } else if ((!existing.conversionFactor || existing.conversionFactor <= 1) && (s.conversionFactor || 1) > 1) {
+      productById.set(s.productId, {
+        ...existing,
+        conversionFactor: Number(s.conversionFactor),
+        costPrice: Number(s.bulkCostPrice ?? existing.costPrice ?? existing.cost ?? 0)
       });
     }
   }
@@ -578,13 +720,36 @@ const getAvailableSourceQty = (productId: string): number => {
 
 const addItem = (product: Product) => {
   const available = getAvailableSourceQty(product.id);
+  const convFactor = getProductConversionFactor(product);
+  const bulkCost = getProductBulkCost(product);
+  const pieceCost = convFactor > 1 ? Number((bulkCost / convFactor).toFixed(2)) : bulkCost;
+
+  let bulkQty = 0;
+  let pieceQty = 1;
+  let requestedQty = 1;
+  if (convFactor > 1) {
+    if (available >= convFactor) {
+      bulkQty = 1;
+      pieceQty = 0;
+      requestedQty = convFactor;
+    } else {
+      bulkQty = 0;
+      pieceQty = 1;
+      requestedQty = 1;
+    }
+  }
+
   items.value.push({
     productId: product.id,
     productName: product.name,
     barcode: product.barcode,
     sku: product.sku,
-    requestedQuantity: available > 0 ? 1 : 1,
-    unitCost: product.cost || 0
+    conversionFactor: convFactor,
+    bulkQuantity: bulkQty,
+    pieceQuantity: pieceQty,
+    requestedQuantity: requestedQty,
+    bulkUnitCost: bulkCost,
+    pieceUnitCost: pieceCost
   });
   productSearch.value = '';
 };
@@ -594,11 +759,11 @@ const removeItem = (index: number) => {
 };
 
 const totalTransferUnits = computed(() => 
-  items.value.reduce((sum, it) => sum + (Number(it.requestedQuantity) || 0), 0)
+  items.value.reduce((sum, it) => sum + getDraftTotalPieces(it), 0)
 );
 
 const totalTransferValue = computed(() => 
-  items.value.reduce((sum, it) => sum + ((Number(it.requestedQuantity) || 0) * (Number(it.unitCost) || 0)), 0)
+  Number(items.value.reduce((sum, it) => sum + getDraftLineTotal(it), 0).toFixed(2))
 );
 
 const getLocationTypeShort = (type?: LocationType) => {
@@ -625,11 +790,23 @@ const handleSubmitTransfer = async () => {
       destinationLocationId: destinationLocationId.value,
       autoConfirm: autoConfirm.value,
       notes: notes.value.trim() || undefined,
-      items: items.value.map(it => ({
-        productId: it.productId,
-        quantity: it.requestedQuantity,
-        notes: undefined
-      }))
+      items: items.value.map(it => {
+        const totalPieces = getDraftTotalPieces(it);
+        if (it.conversionFactor > 1) {
+          return {
+            productId: it.productId,
+            quantity: totalPieces,
+            bulkQuantity: Math.max(0, Number(it.bulkQuantity || 0)),
+            pieceQuantity: Math.max(0, Number(it.pieceQuantity || 0)),
+            notes: undefined
+          };
+        }
+        return {
+          productId: it.productId,
+          quantity: totalPieces,
+          notes: undefined
+        };
+      })
     };
 
     const created = await warehouseService.createTransfer(payload);

@@ -40,6 +40,22 @@ export function generateInvoicePdf(invoice: Invoice, customer?: Customer | null,
 
   const primaryColor = '#f4511e'; // Jenga Primary Brand Color (#f4511e)
 
+  // Cart-level discount is applied across the whole invoice rather than per line item.
+  // Use exact prorated sums from fetched line items when available, falling back to invoice metadata.
+  const itemsCartDiscount = (invoice.items || []).reduce(
+    (sum, item) => sum + (Number(item.proratedCartDiscount) || 0),
+    0
+  );
+  const cartDiscountAmount =
+    itemsCartDiscount > 0
+      ? itemsCartDiscount
+      : Math.max(0, Number(invoice.cartDiscountAmount) || 0);
+  const totalInvoiceDisplayAmount = (Number(invoice.totalAmount) || 0) + cartDiscountAmount;
+  const cartDiscountRateLabel =
+    invoice.cartDiscountType === 'PERCENTAGE' && Number(invoice.cartDiscountRate) > 0
+      ? ` (${Number(invoice.cartDiscountRate)}%)`
+      : '';
+
   const html = `
     <!DOCTYPE html>
     <html>
@@ -303,7 +319,12 @@ export function generateInvoicePdf(invoice: Invoice, customer?: Customer | null,
                 </tr>
               </thead>
               <tbody>
-                ${invoice.items.map(item => `
+                ${invoice.items.map(item => {
+                  const discountDisplay = item.discountPercent
+                    ? `${item.discountPercent}%`
+                    : (item.discountAmount && Number(item.discountAmount) > 0 ? `-${formatCurrency(item.discountAmount)}` : '-');
+                  const lineSubtotalDisplay = (Number(item.subtotal) || 0) + (Number(item.proratedCartDiscount) || 0);
+                  return `
                   <tr>
                     <td>
                       <strong style="font-size: 13px; color: #0f172a;">${escapeHtml(item.productName || 'Product')}</strong>
@@ -311,10 +332,11 @@ export function generateInvoicePdf(invoice: Invoice, customer?: Customer | null,
                     </td>
                     <td class="text-right font-mono font-bold">${item.quantity}</td>
                     <td class="text-right font-mono">${formatCurrency(item.unitPrice)}</td>
-                    <td class="text-right font-mono" style="color: #d97706;">${item.discountPercent ? `${item.discountPercent}%` : '-'}</td>
-                    <td class="text-right font-mono font-bold" style="color: #0f172a;">${formatCurrency(item.subtotal)}</td>
+                    <td class="text-right font-mono" style="color: #d97706;">${discountDisplay}</td>
+                    <td class="text-right font-mono font-bold" style="color: #0f172a;">${formatCurrency(lineSubtotalDisplay)}</td>
                   </tr>
-                `).join('')}
+                `;
+                }).join('')}
               </tbody>
             </table>
           ` : `
@@ -349,8 +371,14 @@ export function generateInvoicePdf(invoice: Invoice, customer?: Customer | null,
           <div class="summary-table">
             <div class="summary-row">
               <span>Total Invoice Amount:</span>
-              <span class="font-mono font-bold">${formatCurrency(invoice.totalAmount)}</span>
+              <span class="font-mono font-bold">${formatCurrency(totalInvoiceDisplayAmount)}</span>
             </div>
+            ${cartDiscountAmount > 0 ? `
+              <div class="summary-row">
+                <span>Discount${cartDiscountRateLabel}:</span>
+                <span class="font-mono font-bold" style="color: #d97706;">-${formatCurrency(cartDiscountAmount)}</span>
+              </div>
+            ` : ''}
             <div class="summary-row">
               <span>Total Paid:</span>
               <span class="font-mono font-bold" style="color: #059669;">${formatCurrency(invoice.paidAmount)}</span>

@@ -8,6 +8,8 @@ export interface Product {
   category: string;
   cost: number;
   price: number;
+  costPrice?: number;
+  sellingPrice?: number;
   stock: number;
   minStock: number;
   image?: string;
@@ -232,7 +234,11 @@ export interface InvoiceItem {
   productId?: string;
   productName?: string;
   productBarcode?: string;
+  discountType?: string;
   discountPercent?: number;
+  discountAmount?: number;
+  proratedCartDiscount?: number;
+  grossSubtotal?: number;
   quantity: number;
   unitPrice: number;
   subtotal: number;
@@ -249,6 +255,11 @@ export interface Invoice {
   storeName?: string;
   branchId?: string;
   branchName?: string;
+  grossAmount?: number;
+  cartDiscountType?: string;
+  cartDiscountRate?: number;
+  cartDiscountAmount?: number;
+  totalDiscountAmount?: number;
   totalAmount: number;
   paidAmount: number;
   dueAmount: number;
@@ -444,6 +455,12 @@ export interface ShiftSummary {
   expectedCash: number;
   actualCash?: number;
   totalSales: number;
+  cashSales?: number;
+  cardSales?: number;
+  mobileSales?: number;
+  creditSales?: number;
+  customerCashPayments?: number;
+  supplierCashPayments?: number;
   totalCostOfGoodsSold: number;
   grossProfit: number;
   totalDiscrepancy: number;
@@ -457,6 +474,8 @@ export interface ShiftDetail {
   summary: ShiftSummary;
   sales: any[];
   cashMovements: CashMovement[];
+  customerPayments?: CustomerPayment[];
+  supplierPayments?: any[];
 }
 
 export type StockMovementType =
@@ -541,6 +560,8 @@ export interface LocationStock {
   reorderLevel?: number | null;
   effectiveReorderLevel?: number | null;
   costPrice: number;
+  bulkCostPrice?: number;
+  conversionFactor?: number;
   totalValuation: number;
 }
 
@@ -590,7 +611,12 @@ export interface StockTransferItem {
   returnedQuantity?: number;
   damagedQuantity?: number;
   remainingQuantity?: number;
+  conversionFactor?: number;
+  bulkQuantity?: number;
+  pieceQuantity?: number;
+  bulkUnitCost?: number;
   unitCost: number;
+  totalCost?: number;
   notes?: string;
 }
 
@@ -633,7 +659,9 @@ export interface StockTransfer {
 
 export interface StockTransferItemRequest {
   productId: string;
-  quantity: number;
+  quantity?: number;
+  bulkQuantity?: number;
+  pieceQuantity?: number;
   notes?: string;
 }
 
@@ -1305,6 +1333,7 @@ export type MakerCheckerAction =
   | 'CREDIT_SALE'
   | 'EXPENSE_PAYOUT'
   | 'STOCK_ADJUSTMENT'
+  | 'STOCK_TRANSFER'
   | 'SALE_DISCOUNT';
 
 export type MakerCheckerStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
@@ -1442,6 +1471,114 @@ export interface MakerCheckerRequest {
 export interface MakerCheckerDecisionRequest {
   reason?: string;
   notes?: string;
+}
+
+export interface MakerCheckerAuditEntry {
+  id: string;
+  actorId?: string;
+  actorName: string;
+  action: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface MakerCheckerSaleItemDetail {
+  id?: string;
+  productId?: string;
+  productName: string;
+  productBarcode?: string;
+  discountType?: string;
+  discountPercent?: number;
+  discountAmount?: number;
+  proratedCartDiscount?: number;
+  grossSubtotal?: number;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+  isWholesale?: boolean;
+  costPrice?: number;
+  unitCost?: number;
+  conversionFactor?: number;
+  profit?: number;
+}
+
+export interface MakerCheckerSaleDetail {
+  id: string;
+  storeBranchId?: string;
+  shiftId?: string;
+  cashierId?: string;
+  cashierName?: string;
+  grossAmount?: number;
+  cartDiscountType?: string;
+  cartDiscountRate?: number;
+  totalDiscountAmount?: number;
+  discountReason?: string;
+  isBelowCost?: boolean;
+  totalAmount: number;
+  paymentMethod?: string;
+  status?: string;
+  createdAt?: string;
+  customerId?: string;
+  customerName?: string;
+  customerCode?: string;
+  grossProfit?: number;
+  items?: MakerCheckerSaleItemDetail[];
+}
+
+export interface MakerCheckerPurchaseItemDetail {
+  id?: string;
+  productId?: string;
+  productName: string;
+  quantity: number;
+  unitCost: number;
+  currentStock?: number;
+  maxReturnableQuantity?: number;
+  isWholesale?: boolean;
+}
+
+export interface MakerCheckerPurchaseDetail {
+  id: string;
+  branchId?: string;
+  branchName?: string;
+  supplierId?: string;
+  supplierName?: string;
+  totalCost?: number;
+  paymentType?: string;
+  status?: string;
+  returnedQuantity?: number;
+  returnedAmount?: number;
+  createdAt?: string;
+  items?: MakerCheckerPurchaseItemDetail[];
+}
+
+export interface MakerCheckerStockAdjustmentContext {
+  adjustmentType?: string;
+  quantity?: number;
+  valuationAmount?: number;
+  costPrice?: number;
+  sellingPrice?: number;
+  notes?: string;
+  branchId?: string;
+  branchName?: string;
+  locationId?: string;
+  locationName?: string;
+  currentOnHand?: number;
+  reservedQuantity?: number;
+  availableQuantity?: number;
+  projectedStockAfter?: number;
+}
+
+export interface MakerCheckerRequestDetails {
+  request: MakerCheckerRequest;
+  parsedPayload?: Record<string, any>;
+  reason?: string;
+  auditTrail?: MakerCheckerAuditEntry[];
+  purchaseOrder?: PurchaseOrder | null;
+  sale?: MakerCheckerSaleDetail | null;
+  purchase?: MakerCheckerPurchaseDetail | null;
+  stockTransfer?: StockTransfer | null;
+  product?: Product | null;
+  stockAdjustmentContext?: MakerCheckerStockAdjustmentContext | null;
 }
 
 // ==========================================

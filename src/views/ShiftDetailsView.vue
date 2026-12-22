@@ -68,7 +68,12 @@
 
         <!-- Expected Cash -->
         <div class="bg-surface rounded-2xl border border-outline-variant p-4 shadow-sm flex flex-col justify-between">
-          <span class="text-xs font-bold text-on-surface-variant uppercase tracking-wider truncate">{{ $t('shiftDetails.expectedCash') }}</span>
+          <div class="flex justify-between items-start gap-1">
+            <span class="text-xs font-bold text-on-surface-variant uppercase tracking-wider truncate">{{ $t('shiftDetails.expectedCash') }}</span>
+            <span v-if="(detail.summary.customerCashPayments || 0) > 0" class="text-[10px] font-bold bg-emerald-500/10 text-emerald-700 px-1.5 py-0.5 rounded-full shrink-0" title="Includes customer debt cash collections">
+              +{{ formatCurrency(detail.summary.customerCashPayments || 0) }} Debt Cash
+            </span>
+          </div>
           <span class="text-sm sm:text-base lg:text-sm xl:text-base 2xl:text-lg font-black text-on-surface font-mono tracking-tight amount-compact truncate mt-2">{{ formatCurrency(detail.summary.expectedCash) }}</span>
         </div>
 
@@ -141,6 +146,12 @@
                 :style="{ width: `${paymentStats.mobilePct}%` }"
                 :title="`Mobile: ${paymentStats.mobilePct.toFixed(1)}%`"
               ></div>
+              <div 
+                v-if="paymentStats.creditPct > 0"
+                class="bg-amber-500 h-full transition-all duration-500" 
+                :style="{ width: `${paymentStats.creditPct}%` }"
+                :title="`On Credit: ${paymentStats.creditPct.toFixed(1)}%`"
+              ></div>
             </div>
 
             <!-- Legend List -->
@@ -178,6 +189,18 @@
                 <div class="flex flex-col text-right font-mono">
                   <span class="text-sm font-bold text-on-surface">{{ formatCurrency(paymentStats.mobileAmount) }}</span>
                   <span class="text-[11px] text-on-surface-variant">{{ paymentStats.mobilePct.toFixed(1) }}%</span>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between p-3 bg-surface-container-lowest rounded-xl border border-outline-variant/50">
+                <div class="flex items-center gap-2">
+                  <div class="w-3 h-3 rounded-full bg-amber-500"></div>
+                  <Receipt class="w-4 h-4 text-amber-600" />
+                  <span class="text-sm font-semibold text-on-surface">{{ $t('checkout.onCredit') }}</span>
+                </div>
+                <div class="flex flex-col text-right font-mono">
+                  <span class="text-sm font-bold text-on-surface">{{ formatCurrency(paymentStats.creditAmount) }}</span>
+                  <span class="text-[11px] text-on-surface-variant">{{ paymentStats.creditPct.toFixed(1) }}%</span>
                 </div>
               </div>
             </div>
@@ -336,6 +359,48 @@
                     <Eye class="w-3.5 h-3.5" />
                     <span>{{ $t('shiftSales.viewItems') }}</span>
                   </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Customer Debt Collections Log (if any) -->
+      <div v-if="detail.customerPayments && detail.customerPayments.length > 0" class="bg-surface rounded-2xl border border-outline-variant shadow-sm flex flex-col overflow-hidden">
+        <div class="p-5 border-b border-outline-variant bg-surface-container-low flex items-center justify-between">
+          <h3 class="text-base font-bold text-on-surface flex items-center gap-2">
+            <Banknote class="w-5 h-5 text-emerald-600" />
+            <span>Customer Debt Collections</span>
+          </h3>
+          <span class="text-xs font-mono font-bold text-emerald-600">
+            Cash to Drawer: +{{ formatCurrency(detail.summary.customerCashPayments || 0) }}
+          </span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm whitespace-nowrap">
+            <thead class="bg-surface-container-low text-xs uppercase text-on-surface-variant font-mono tracking-wider border-b border-outline-variant">
+              <tr>
+                <th class="px-5 py-3.5">{{ $t('cashMovements.time') }}</th>
+                <th class="px-5 py-3.5">Payment #</th>
+                <th class="px-5 py-3.5">{{ $t('receipt.customer') }}</th>
+                <th class="px-5 py-3.5">{{ $t('receipt.payment') }}</th>
+                <th class="px-5 py-3.5 text-right">{{ $t('cashMovements.amount') }}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-outline-variant bg-surface-container-lowest">
+              <tr v-for="cp in detail.customerPayments" :key="cp.id" class="hover:bg-surface-container/30 transition-colors">
+                <td class="px-5 py-3.5 font-mono text-xs text-on-surface-variant">{{ formatDate(cp.paymentDate || '') }}</td>
+                <td class="px-5 py-3.5 font-mono text-xs font-bold text-on-surface">{{ cp.paymentNumber }}</td>
+                <td class="px-5 py-3.5 text-on-surface text-xs font-medium">{{ cp.customerName || 'Customer' }}</td>
+                <td class="px-5 py-3.5">
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800">
+                    {{ cp.paymentMethod }}
+                  </span>
+                </td>
+                <td class="px-5 py-3.5 text-right font-mono font-bold text-xs text-emerald-600">
+                  +{{ formatCurrency(cp.amount) }}
                 </td>
               </tr>
             </tbody>
@@ -601,28 +666,33 @@ const shiftCashSummary = computed(() => {
 
 const paymentStats = computed(() => {
   if (!detail.value || !detail.value.sales) {
-    return { cashAmount: 0, cardAmount: 0, mobileAmount: 0, total: 0, cashPct: 0, cardPct: 0, mobilePct: 0 };
+    return { cashAmount: 0, cardAmount: 0, mobileAmount: 0, creditAmount: 0, total: 0, cashPct: 0, cardPct: 0, mobilePct: 0, creditPct: 0 };
   }
   let cashAmount = 0;
   let cardAmount = 0;
   let mobileAmount = 0;
+  let creditAmount = 0;
 
   for (const s of detail.value.sales) {
-    if (s.status === 'PAID') {
+    const st = String(s.status || '').toUpperCase();
+    if (st === 'PAID' || st === 'UNPAID' || st === 'PARTIALLY_PAID' || st === 'COMPLETED') {
       if (s.paymentMethod === 'CASH') cashAmount += s.totalAmount || 0;
       else if (s.paymentMethod === 'CARD') cardAmount += s.totalAmount || 0;
       else if (s.paymentMethod === 'MOBILE') mobileAmount += s.totalAmount || 0;
+      else if (s.paymentMethod === 'CREDIT') creditAmount += s.totalAmount || 0;
     }
   }
-  const total = cashAmount + cardAmount + mobileAmount;
+  const total = cashAmount + cardAmount + mobileAmount + creditAmount;
   return {
     cashAmount,
     cardAmount,
     mobileAmount,
+    creditAmount,
     total,
     cashPct: total > 0 ? (cashAmount / total) * 100 : 0,
     cardPct: total > 0 ? (cardAmount / total) * 100 : 0,
     mobilePct: total > 0 ? (mobileAmount / total) * 100 : 0,
+    creditPct: total > 0 ? (creditAmount / total) * 100 : 0,
   };
 });
 
@@ -632,7 +702,7 @@ const salesChartData = computed(() => {
   }
 
   const sorted = [...detail.value.sales]
-    .filter(s => s.status === 'PAID')
+    .filter(s => s.status === 'PAID' || s.status === 'UNPAID' || s.status === 'PARTIALLY_PAID')
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
   if (sorted.length === 0) {
