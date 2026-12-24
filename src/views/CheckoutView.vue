@@ -151,18 +151,18 @@
             <div class="col-span-2 flex flex-col items-end justify-center">
               <div class="flex items-center gap-1.5">
                 <span 
-                  v-if="item.discount > 0" 
+                  v-if="getItemLineDiscountTotal(item) > 0" 
                   class="font-mono text-[11px] line-through text-on-surface-variant/60"
                 >
                   {{ formatCurrency(getItemPrice(item), currency) }}
                 </span>
                 <span class="font-mono text-xs font-semibold text-on-surface">
-                  {{ formatCurrency(Math.max(0, getItemPrice(item) - item.discount), currency) }}
+                  {{ formatCurrency(getItemNetUnitPrice(item), currency) }}
                 </span>
               </div>
               <div class="flex items-center gap-1 mt-1">
                 <button 
-                  v-if="item.product.wholesalePrice !== undefined && item.product.wholesalePrice !== null"
+                  v-if="Number(item.product.wholesalePrice) > 0"
                   type="button"
                   @click="togglePriceType(item)"
                   class="px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider uppercase transition-all border cursor-pointer select-none"
@@ -190,17 +190,17 @@
                   type="button"
                   @click="openLineDiscountModal(item)"
                   class="px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider uppercase transition-all border cursor-pointer select-none flex items-center gap-0.5"
-                  :class="item.discount > 0
+                  :class="getItemLineDiscountTotal(item) > 0
                     ? 'bg-primary/10 text-primary border-primary/30 hover:bg-primary/20'
                     : 'bg-surface-container text-on-surface-variant border-outline-variant/50 hover:bg-surface-container-high'"
-                  :title="item.discount > 0 ? `Discount: ${item.discountPercent ? item.discountPercent + '%' : formatCurrency(item.discount, currency)}` : 'Add discount'"
+                  :title="getItemLineDiscountTotal(item) > 0 ? `Discount: ${item.discountType === 'PERCENTAGE' ? item.discountPercent + '%' : formatCurrency(getItemLineDiscountTotal(item), currency)}` : 'Add discount'"
                 >
                   <Percent class="w-2.5 h-2.5" />
-                  <span>{{ item.discount > 0 ? (item.discountPercent ? `-${item.discountPercent}%` : `-${formatCurrencyWithoutSymbol(item.discount, currency)}`) : '+ Disc' }}</span>
+                  <span>{{ getItemLineDiscountTotal(item) > 0 ? (item.discountType === 'PERCENTAGE' ? `-${Number(item.discountPercent || 0).toFixed(1).replace(/\.0$/, '')}%` : (!item.hasPredefinedDiscount && item.fixedDiscountScope === 'PER_UNIT' && item.quantity > 1 ? `-${formatCurrencyWithoutSymbol(item.discount, currency)}/${item.isWholesale ? 'pack' : 'pc'}` : `-${formatCurrencyWithoutSymbol(getItemLineDiscountTotal(item), currency)}`)) : '+ Disc' }}</span>
                 </button>
               </div>
               <span
-                v-if="getItemEffectiveCost(item) > 0 && (getItemPrice(item) - item.discount) < getItemEffectiveCost(item)"
+                v-if="getItemEffectiveCost(item) > 0 && getItemNetUnitPrice(item) < getItemEffectiveCost(item)"
                 class="mt-0.5 text-[9px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-0.5"
                 title="Priced below purchase cost! Requires Admin authorization."
               >
@@ -210,7 +210,7 @@
 
             <!-- Line Total column -->
             <div class="col-span-2 text-right font-mono text-xs sm:text-sm font-black text-primary">
-              {{ formatCurrency(Math.max(0, (getItemPrice(item) - item.discount) * item.quantity), currency) }}
+              {{ formatCurrency(Math.max(0, getItemPrice(item) * item.quantity - getItemLineDiscountTotal(item)), currency) }}
             </div>
           </div>
         </div>
@@ -269,45 +269,30 @@
           </div>
         </div>
 
-        <!-- Payment Methods switcher panel -->
+        <!-- Payment Methods switcher panel (compact dropdown for 5 payment types) -->
         <div class="flex flex-col gap-1.5">
           <h3 class="text-[10px] font-mono font-bold text-on-surface-variant uppercase tracking-widest">{{ $t('checkout.selectMethod') }}</h3>
-          <div class="grid grid-cols-3 gap-1.5 sm:gap-2">
-            <!-- Cash button -->
-            <button 
-              type="button"
-              @click="selectPaymentMethod('Cash')"
-              class="rounded-lg sm:rounded-xl p-2 flex flex-col items-center justify-center gap-1 transition-all text-center h-8 sm:h-9 cursor-pointer border-2"
-              :class="paymentMethod === 'Cash' 
-                ? 'bg-primary text-on-primary border-primary shadow-md shadow-primary/10' 
-                : 'bg-surface-container-lowest text-on-surface border-outline-variant hover:border-primary/50'"
+          <div class="relative">
+            <select
+              :value="paymentMethod"
+              @change="selectPaymentMethod(($event.target as HTMLSelectElement).value as any)"
+              class="w-full appearance-none rounded-lg sm:rounded-xl pl-3.5 pr-9 py-2.5 bg-surface-container-lowest text-on-surface border-2 border-primary/40 hover:border-primary focus:border-primary focus:outline-none text-xs sm:text-sm font-bold cursor-pointer transition-all shadow-xs"
             >
-              <span class="text-[11px] sm:text-xs font-bold">{{ $t('checkout.cash') }}</span>
-            </button>
+              <option value="Cash">💵 {{ $t('checkout.cash') }}</option>
+              <option value="M-Pesa">📱 {{ $t('checkout.mpesa') }}</option>
+              <option value="Bank Transfer">🏦 {{ $t('checkout.bankTransfer') }}</option>
+              <option value="Card">💳 {{ $t('checkout.card') }}</option>
+              <option value="On Credit">🧾 {{ $t('checkout.onCredit') }}</option>
+            </select>
+            <ChevronDown class="w-4 h-4 text-primary pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+          </div>
 
-            <!-- On Credit button -->
-            <button 
-              type="button"
-              @click="selectPaymentMethod('On Credit')"
-              class="rounded-lg sm:rounded-xl p-2 flex flex-col items-center justify-center gap-1 transition-all text-center h-8 sm:h-9 cursor-pointer border-2"
-              :class="paymentMethod === 'On Credit' 
-                ? 'bg-primary text-on-primary border-primary shadow-md shadow-primary/10' 
-                : 'bg-surface-container-lowest text-on-surface border-outline-variant hover:border-primary/50'"
-            >
-              <span class="text-[11px] sm:text-xs font-bold">{{ $t('checkout.onCredit') }}</span>
-            </button>
-
-            <!-- M-Pesa mobile money button -->
-            <button 
-              type="button"
-              @click="selectPaymentMethod('M-Pesa')"
-              class="rounded-lg sm:rounded-xl p-2 flex flex-col items-center justify-center gap-1 transition-all text-center h-8 sm:h-9 cursor-pointer border-2"
-              :class="paymentMethod === 'M-Pesa' 
-                ? 'bg-primary text-on-primary border-primary shadow-md shadow-primary/10' 
-                : 'bg-surface-container-lowest text-on-surface border-outline-variant hover:border-primary/50'"
-            >
-              <span class="text-[11px] sm:text-xs font-bold">{{ $t('checkout.mpesa') }}</span>
-            </button>
+          <div
+            v-if="paymentMethod === 'Bank Transfer'"
+            class="mt-1 p-2.5 rounded-xl bg-surface-container border border-primary/25 flex items-center justify-between gap-2 text-[11px]"
+          >
+            <span class="font-semibold text-on-surface">Direct Bank Deposit / Transfer</span>
+            <span class="font-mono font-bold text-primary">{{ formatCurrency(total, currency) }}</span>
           </div>
 
           <!-- Customer Banner for On Credit -->
@@ -592,9 +577,15 @@
   >
     <div v-if="selectedCartItemForDiscount" class="space-y-4">
       <!-- Item Base Price Banner -->
-      <div class="p-3 rounded-xl bg-surface-container flex justify-between items-center text-xs">
-        <span class="text-on-surface-variant font-medium">Standard Selling Price:</span>
-        <span class="font-mono font-bold text-on-surface text-sm">{{ formatCurrency(getItemPrice(selectedCartItemForDiscount), currency) }}</span>
+      <div class="p-3 rounded-xl bg-surface-container space-y-1 text-xs">
+        <div class="flex justify-between items-center">
+          <span class="text-on-surface-variant font-medium">Standard Selling Price:</span>
+          <span class="font-mono font-bold text-on-surface text-sm">{{ formatCurrency(getItemPrice(selectedCartItemForDiscount), currency) }}</span>
+        </div>
+        <div v-if="selectedCartItemForDiscount.quantity > 1" class="flex justify-between items-center text-[11px] text-on-surface-variant">
+          <span>Gross Line Subtotal ({{ selectedCartItemForDiscount.quantity }} qty):</span>
+          <span class="font-mono font-semibold text-on-surface">{{ formatCurrency(getItemPrice(selectedCartItemForDiscount) * selectedCartItemForDiscount.quantity, currency) }}</span>
+        </div>
       </div>
 
       <!-- Mode Toggle: % vs Fixed -->
@@ -619,19 +610,54 @@
         </button>
       </div>
 
+      <!-- Fixed Scope Selector (All qty vs Per unit) when qty > 1 -->
+      <div
+        v-if="tempLineDiscountType === 'FIXED_AMOUNT' && selectedCartItemForDiscount.quantity > 1"
+        class="grid grid-cols-2 gap-2"
+      >
+        <button
+          type="button"
+          @click="tempFixedDiscountScope = 'LINE_TOTAL'"
+          class="py-2 px-2.5 text-xs rounded-xl border transition-all cursor-pointer text-center"
+          :class="tempFixedDiscountScope === 'LINE_TOTAL'
+            ? 'bg-primary/10 border-primary text-primary font-bold'
+            : 'bg-surface-container-lowest border-outline-variant text-on-surface-variant hover:text-on-surface font-medium'"
+        >
+          All qty ({{ selectedCartItemForDiscount.quantity }})
+        </button>
+        <button
+          type="button"
+          @click="tempFixedDiscountScope = 'PER_UNIT'"
+          class="py-2 px-2.5 text-xs rounded-xl border transition-all cursor-pointer text-center"
+          :class="tempFixedDiscountScope === 'PER_UNIT'
+            ? 'bg-primary/10 border-primary text-primary font-bold'
+            : 'bg-surface-container-lowest border-outline-variant text-on-surface-variant hover:text-on-surface font-medium'"
+        >
+          Per {{ selectedCartItemForDiscount.isWholesale ? 'pack' : 'pc' }}
+        </button>
+      </div>
+
       <!-- Value Input -->
       <div>
         <label class="block text-xs font-bold text-on-surface mb-1">
-          {{ tempLineDiscountType === 'PERCENTAGE' ? 'Discount Percentage (%)' : `Discount Amount (${currency} per unit)` }}
+          {{
+            tempLineDiscountType === 'PERCENTAGE'
+              ? 'Discount Percentage (%)'
+              : (selectedCartItemForDiscount.quantity > 1 && tempFixedDiscountScope === 'PER_UNIT'
+                  ? `Discount Per ${selectedCartItemForDiscount.isWholesale ? 'Pack' : 'Pc'} (${currency})`
+                  : (selectedCartItemForDiscount.quantity > 1
+                      ? `Total Discount for Line (${selectedCartItemForDiscount.quantity} qty, ${currency})`
+                      : `Discount Amount (${currency})`))
+          }}
         </label>
         <div class="relative">
           <MoneyInput
             v-model.number="tempLineDiscountValue"
             :enabled="tempLineDiscountType !== 'PERCENTAGE'"
             :min="0"
-            :max="tempLineDiscountType === 'PERCENTAGE' ? 100 : getItemPrice(selectedCartItemForDiscount)"
+            :max="tempLineDiscountType === 'PERCENTAGE' ? 100 : (selectedCartItemForDiscount.quantity > 1 && tempFixedDiscountScope === 'PER_UNIT' ? getItemPrice(selectedCartItemForDiscount) : getItemPrice(selectedCartItemForDiscount) * Math.max(1, selectedCartItemForDiscount.quantity))"
             step="any"
-            placeholder="0"
+            :placeholder="tempLineDiscountType === 'PERCENTAGE' ? 'e.g. 10' : (selectedCartItemForDiscount.quantity > 1 && tempFixedDiscountScope === 'PER_UNIT' ? 'e.g. 500' : (selectedCartItemForDiscount.quantity > 1 ? 'e.g. 10000' : '0'))"
             class="w-full px-3.5 py-2.5 text-sm font-mono font-bold rounded-xl border border-outline-variant bg-surface-container-lowest focus:border-primary focus:outline-none"
           />
           <span class="absolute right-3.5 top-2.5 text-xs font-bold text-on-surface-variant">
@@ -657,8 +683,12 @@
       <!-- Calculated Live Preview -->
       <div class="p-3 rounded-xl border border-outline-variant/60 bg-surface-container-lowest space-y-1.5 text-xs font-mono">
         <div class="flex justify-between text-on-surface-variant">
-          <span>Unit Discount:</span>
-          <span class="text-error font-bold">-{{ formatCurrency(previewLineDiscountAmount, currency) }}</span>
+          <span>{{ selectedCartItemForDiscount.quantity > 1 ? 'Total Line Discount:' : 'Unit Discount:' }}</span>
+          <span class="text-error font-bold">-{{ formatCurrency(previewLineDiscountTotal, currency) }}</span>
+        </div>
+        <div v-if="selectedCartItemForDiscount.quantity > 1" class="flex justify-between text-on-surface-variant">
+          <span>{{ tempLineDiscountType === 'FIXED_AMOUNT' && tempFixedDiscountScope === 'PER_UNIT' ? 'Per Unit Discount:' : 'Spread Per Unit:' }}</span>
+          <span class="text-error font-semibold">-{{ formatCurrency(previewLineDiscountAmount, currency) }}</span>
         </div>
         <div class="flex justify-between text-on-surface font-semibold">
           <span>Net Unit Price:</span>
@@ -666,7 +696,7 @@
         </div>
         <div class="flex justify-between pt-1 border-t border-outline-variant/40 text-primary font-black text-sm">
           <span>Line Total ({{ selectedCartItemForDiscount.quantity }} qty):</span>
-          <span>{{ formatCurrency(previewLineNetPrice * selectedCartItemForDiscount.quantity, currency) }}</span>
+          <span>{{ formatCurrency(Math.max(0, getItemPrice(selectedCartItemForDiscount) * selectedCartItemForDiscount.quantity - previewLineDiscountTotal), currency) }}</span>
         </div>
       </div>
 
@@ -1020,7 +1050,8 @@ import {
   Percent,
   ShieldCheck,
   Lock,
-  RefreshCw
+  RefreshCw,
+  ChevronDown
 } from 'lucide-vue-next';
 
 const vm = useAppViewModel();
@@ -1058,6 +1089,7 @@ const tempCartDiscountReason = ref<string>('');
 const selectedCartItemForDiscount = ref<(CartItem & { isWholesale?: boolean }) | null>(null);
 const showLineDiscountModal = ref<boolean>(false);
 const tempLineDiscountType = ref<'PERCENTAGE' | 'FIXED_AMOUNT'>('PERCENTAGE');
+const tempFixedDiscountScope = ref<'LINE_TOTAL' | 'PER_UNIT'>('LINE_TOTAL');
 const tempLineDiscountValue = ref<number>(0);
 
 // Supervisor Authorization & Maker-Checker State
@@ -1070,9 +1102,20 @@ const maxCashierDiscountPercent = ref<number>(5);
 
 const cart = ref<(CartItem & { isWholesale?: boolean })[]>([]);
 
+const supportsWholesale = (product: Product) => {
+  return Number(product.wholesalePrice) > 0;
+};
+
+const getMaxSellableQty = (product: Product, isWholesale?: boolean) => {
+  const stock = Number(product.stock) || 0;
+  if (stock <= 0) return 0;
+  const conv = Number(product.conversionFactor) > 1 ? Number(product.conversionFactor) : 1;
+  return (isWholesale && conv > 1) ? Math.floor(stock / conv) : stock;
+};
+
 const getItemPrice = (item: CartItem & { isWholesale?: boolean }) => {
-  if (item.isWholesale && item.product.wholesalePrice !== undefined && item.product.wholesalePrice !== null) {
-    return item.product.wholesalePrice;
+  if (item.isWholesale && Number(item.product.wholesalePrice) > 0) {
+    return Number(item.product.wholesalePrice);
   }
   return item.product.price;
 };
@@ -1084,14 +1127,83 @@ const getItemEffectiveCost = (item: CartItem & { isWholesale?: boolean }) => {
   return (!item.isWholesale && factor > 1) ? (rawCost / factor) : rawCost;
 };
 
-const togglePriceType = (item: CartItem & { isWholesale?: boolean }) => {
-  item.isWholesale = !item.isWholesale;
-  if (item.hasPredefinedDiscount && item.discountPercent) {
-    const newBase = getItemPrice(item);
-    if (item.discountType === 'PERCENTAGE') {
-      item.discount = (newBase * item.discountPercent) / 100;
+const getItemLineDiscountTotal = (item: CartItem & { isWholesale?: boolean }) => {
+  const gross = getItemPrice(item) * item.quantity;
+  if (!item.hasPredefinedDiscount && item.discountType === 'FIXED_AMOUNT') {
+    if (item.fixedDiscountScope === 'PER_UNIT') {
+      return Math.min(gross, Math.max(0, (item.discount || 0) * item.quantity));
+    }
+    const fixedTotal = item.discountAmount ?? ((item.discount || 0) * item.quantity);
+    return Math.min(gross, Math.max(0, fixedTotal));
+  }
+  return Math.min(gross, Math.max(0, (item.discount || 0) * item.quantity));
+};
+
+const getItemNetUnitPrice = (item: CartItem & { isWholesale?: boolean }) => {
+  const gross = getItemPrice(item) * item.quantity;
+  const lineDisc = getItemLineDiscountTotal(item);
+  if (item.quantity > 0) {
+    return Math.max(0, (gross - lineDisc) / item.quantity);
+  }
+  return Math.max(0, getItemPrice(item) - (item.discount || 0));
+};
+
+const syncManualFixedDiscountAfterLineChange = (item: CartItem & { isWholesale?: boolean }) => {
+  if (!item.hasPredefinedDiscount && item.discountType === 'FIXED_AMOUNT' && (item.discountAmount || item.discount) > 0) {
+    const basePrice = getItemPrice(item);
+    const gross = basePrice * item.quantity;
+    if (item.fixedDiscountScope === 'PER_UNIT') {
+      const perUnit = Math.min(basePrice, Math.max(0, item.discount || 0));
+      item.discount = perUnit;
+      item.discountAmount = perUnit * item.quantity;
+      item.discountPercent = basePrice > 0 ? (perUnit / basePrice) * 100 : 0;
     } else {
+      const fixedTotal = Math.min(gross, Math.max(0, item.discountAmount ?? ((item.discount || 0) * item.quantity)));
+      item.discountAmount = fixedTotal;
+      item.discount = item.quantity > 0 ? fixedTotal / item.quantity : 0;
+      item.discountPercent = gross > 0 ? (fixedTotal / gross) * 100 : 0;
+    }
+  }
+};
+
+const togglePriceType = (item: CartItem & { isWholesale?: boolean }) => {
+  const targetWholesale = !item.isWholesale;
+  if (targetWholesale && !supportsWholesale(item.product)) {
+    showToast(`Wholesale pricing is not configured for ${item.product.name}`, 'warning');
+    return;
+  }
+  if (targetWholesale) {
+    const conv = Number(item.product.conversionFactor) > 1 ? Number(item.product.conversionFactor) : 1;
+    const maxQty = getMaxSellableQty(item.product, true);
+    if (maxQty <= 0) {
+      triggerStockWarning(
+        t('checkout.stockLimitExceeded'),
+        `Insufficient stock (${item.product.stock} ${item.product.unitOfMeasure || 'PCS'}) for a wholesale pack (x${conv})`
+      );
+      return;
+    }
+    if (item.quantity > maxQty) {
+      item.quantity = maxQty;
+      showToast(`Adjusted ${item.product.name} to ${maxQty} wholesale pack(s) based on available stock`, 'info');
+    }
+  }
+  item.isWholesale = targetWholesale;
+  const newBase = getItemPrice(item);
+  if (item.hasPredefinedDiscount) {
+    if (item.discountType === 'PERCENTAGE' && item.discountPercent) {
+      item.discount = (newBase * item.discountPercent) / 100;
+      item.discountAmount = item.discount;
+    } else if (item.discountType === 'FIXED_AMOUNT') {
       item.discount = Math.min(newBase, item.discount);
+      item.discountAmount = item.discount;
+      item.discountPercent = newBase > 0 ? Number(((item.discount / newBase) * 100).toFixed(1)) : 0;
+    }
+  } else if (getItemLineDiscountTotal(item) > 0) {
+    if (item.discountType === 'FIXED_AMOUNT') {
+      syncManualFixedDiscountAfterLineChange(item);
+    } else if (item.discountPercent) {
+      item.discount = (newBase * item.discountPercent) / 100;
+      item.discountAmount = item.discount * item.quantity;
     }
   }
 };
@@ -1106,7 +1218,7 @@ const triggerStockWarning = (title: string, message: string) => {
 };
 const searchQuery = ref('');
 const showBrowse = ref(true);
-const paymentMethod = ref<'Cash' | 'On Credit' | 'M-Pesa'>('Cash');
+const paymentMethod = ref<'Cash' | 'On Credit' | 'M-Pesa' | 'Bank Transfer' | 'Card'>('Cash');
 const customCashInput = ref('');
 
 // Customer Selection State for Credit Sales
@@ -1204,13 +1316,15 @@ onUnmounted(() => {
 const handleBarcodeScan = (scannedCode: string) => {
   const code = scannedCode.trim();
   if (!code) return;
+  const lower = code.toLowerCase();
 
   const matched = products.value.find(
-    p => p.barcode === code || p.id === code || p.barcode?.toLowerCase() === code.toLowerCase()
+    p => p.barcode?.toLowerCase() === lower || p.wholesaleBarcode?.toLowerCase() === lower || p.id === code
   );
 
   if (matched) {
-    addProductToCart(matched);
+    const isWholesaleScan = Boolean(matched.wholesaleBarcode && matched.wholesaleBarcode.toLowerCase() === lower);
+    addProductToCart(matched, isWholesaleScan);
     showToast(t('checkout.scannedProduct', { name: matched.name }), 'success');
   } else {
     playPOSSound('error');
@@ -1254,7 +1368,7 @@ const handleQuerySearch = () => {
   }
 };
 
-const addProductToCart = (product: Product) => {
+const addProductToCart = (product: Product, forceWholesale: boolean = false) => {
   if (product.stock === 0) {
     triggerStockWarning(
       t('checkout.productOutOfStock'),
@@ -1263,18 +1377,34 @@ const addProductToCart = (product: Product) => {
     return;
   }
 
+  if (forceWholesale && !supportsWholesale(product)) {
+    showToast(`Wholesale pricing is not configured for ${product.name}`, 'warning');
+    return;
+  }
+
   const existing = cart.value.find(item => item.product.id === product.id);
   if (existing) {
     const step = (product.unitOfMeasure === 'LTR' || product.unitOfMeasure === 'KG') ? 0.25 : 1;
-    if (existing.quantity + step > product.stock) {
+    const maxQty = getMaxSellableQty(product, existing.isWholesale);
+    if (existing.quantity + step > maxQty) {
       triggerStockWarning(
         t('checkout.stockLimitExceeded'),
-        t('checkout.stockLimitExceededMsg', { count: product.stock })
+        t('checkout.stockLimitExceededMsg', { count: maxQty })
       );
       return;
     }
     existing.quantity = Number((existing.quantity + step).toFixed(2));
+    syncManualFixedDiscountAfterLineChange(existing);
   } else {
+    const useWholesale = forceWholesale && supportsWholesale(product);
+    const conv = Number(product.conversionFactor) > 1 ? Number(product.conversionFactor) : 1;
+    if (useWholesale && getMaxSellableQty(product, true) <= 0) {
+      triggerStockWarning(
+        t('checkout.stockLimitExceeded'),
+        `Insufficient stock (${product.stock} ${product.unitOfMeasure || 'PCS'}) for a wholesale pack (x${conv})`
+      );
+      return;
+    }
     // Check if product has an active preset promotional discount
     const hasPreset = !!(product.hasPredefinedDiscount && product.discountValue && Number(product.discountValue) > 0);
     let itemDiscount = 0;
@@ -1283,7 +1413,7 @@ const addProductToCart = (product: Product) => {
     let label = '';
 
     if (hasPreset) {
-      const basePrice = product.price;
+      const basePrice = useWholesale && supportsWholesale(product) ? Number(product.wholesalePrice) : product.price;
       const rate = Number(product.discountValue) || 0;
       if (product.discountType === 'FIXED' || (product.discountType as any) === 'FIXED_AMOUNT') {
         itemDiscountType = 'FIXED_AMOUNT';
@@ -1305,6 +1435,7 @@ const addProductToCart = (product: Product) => {
       discountPercent: itemDiscountPercent,
       discountType: itemDiscountType,
       discountAmount: itemDiscount,
+      isWholesale: useWholesale,
       hasPredefinedDiscount: hasPreset,
       predefinedDiscountLabel: label,
       predefinedDiscountName: product.discountRuleName || 'Preset Promotion'
@@ -1328,19 +1459,27 @@ const updateQuantity = (productId: string, val: number) => {
     return;
   }
 
-  if (newQty > item.product.stock) {
+  const maxQty = getMaxSellableQty(item.product, item.isWholesale);
+  if (newQty > maxQty) {
     triggerStockWarning(
       t('checkout.stockLimitExceeded'),
-      t('checkout.stockLimitExceededMsg', { count: item.product.stock })
+      t('checkout.stockLimitExceededMsg', { count: maxQty })
     );
     return;
   }
 
   item.quantity = newQty;
+  syncManualFixedDiscountAfterLineChange(item);
 };
 
 const removeLineItem = (productId: string) => {
   cart.value = cart.value.filter(it => it.product.id !== productId);
+  if (cart.value.length === 0) {
+    cartDiscountType.value = 'NONE';
+    cartDiscountValue.value = 0;
+    cartDiscountReason.value = '';
+    selectedCustomer.value = null;
+  }
 };
 
 const cartItemsCount = computed(() => cart.value.reduce((ac, it) => ac + it.quantity, 0));
@@ -1352,7 +1491,7 @@ const grossSubtotal = computed(() => {
 
 // 2. Line discounts sum
 const lineDiscountTotal = computed(() => {
-  return cart.value.reduce((acc, item) => acc + ((item.discount || 0) * item.quantity), 0);
+  return cart.value.reduce((acc, item) => acc + getItemLineDiscountTotal(item), 0);
 });
 
 // 3. Subtotal after line discounts
@@ -1401,7 +1540,7 @@ const discretionaryDiscountPercent = computed(() => {
   if (grossSubtotal.value <= 0) return 0;
   const discretionaryLine = cart.value.reduce((acc, item) => {
     if (item.hasPredefinedDiscount) return acc;
-    return acc + ((item.discount || 0) * item.quantity);
+    return acc + getItemLineDiscountTotal(item);
   }, 0);
   const discretionaryTotal = discretionaryLine + cartDiscountTotal.value;
   return (discretionaryTotal / grossSubtotal.value) * 100;
@@ -1413,7 +1552,7 @@ const hasBelowCostItems = computed(() => {
   return cart.value.some(item => {
     const cost = getItemEffectiveCost(item);
     if (cost <= 0) return false;
-    const lineNetUnit = Math.max(0, getItemPrice(item) - (item.discount || 0));
+    const lineNetUnit = getItemNetUnitPrice(item);
     const effectiveNetUnit = lineNetUnit * (1 - cartRatio);
     return effectiveNetUnit < cost;
   });
@@ -1431,48 +1570,86 @@ const openLineDiscountModal = (item: CartItem & { isWholesale?: boolean }) => {
   }
   selectedCartItemForDiscount.value = item;
   tempLineDiscountType.value = item.discountType || 'PERCENTAGE';
+  const isExistingPerUnit =
+    tempLineDiscountType.value === 'FIXED_AMOUNT' &&
+    item.fixedDiscountScope === 'PER_UNIT' &&
+    (item.discount || 0) > 0;
+  tempFixedDiscountScope.value = isExistingPerUnit ? 'PER_UNIT' : 'LINE_TOTAL';
   if (tempLineDiscountType.value === 'PERCENTAGE') {
     tempLineDiscountValue.value = item.discountPercent || (item.discount > 0 && getItemPrice(item) > 0 ? Number(((item.discount / getItemPrice(item)) * 100).toFixed(1)) : 0);
+  } else if (isExistingPerUnit) {
+    tempLineDiscountValue.value = Number((item.discount || 0).toFixed(2)) || 0;
   } else {
-    tempLineDiscountValue.value = item.discount || 0;
+    tempLineDiscountValue.value = Number(getItemLineDiscountTotal(item).toFixed(2)) || 0;
   }
   showLineDiscountModal.value = true;
 };
 
-const previewLineDiscountAmount = computed(() => {
+const previewLineDiscountTotal = computed(() => {
   if (!selectedCartItemForDiscount.value) return 0;
-  const basePrice = getItemPrice(selectedCartItemForDiscount.value);
+  const item = selectedCartItemForDiscount.value;
+  const basePrice = getItemPrice(item);
+  const qty = Math.max(1, item.quantity || 1);
+  const grossLine = basePrice * qty;
   const val = Number(tempLineDiscountValue.value) || 0;
   if (tempLineDiscountType.value === 'PERCENTAGE') {
-    return (basePrice * Math.min(100, Math.max(0, val))) / 100;
+    return (grossLine * Math.min(100, Math.max(0, val))) / 100;
   }
-  return Math.min(basePrice, Math.max(0, val));
+  if (qty > 1 && tempFixedDiscountScope.value === 'PER_UNIT') {
+    return Math.min(basePrice, Math.max(0, val)) * qty;
+  }
+  return Math.min(grossLine, Math.max(0, val));
+});
+
+const previewLineDiscountAmount = computed(() => {
+  if (!selectedCartItemForDiscount.value) return 0;
+  const qty = Math.max(1, selectedCartItemForDiscount.value.quantity || 1);
+  return previewLineDiscountTotal.value / qty;
 });
 
 const previewLineNetPrice = computed(() => {
   if (!selectedCartItemForDiscount.value) return 0;
-  const basePrice = getItemPrice(selectedCartItemForDiscount.value);
-  return Math.max(0, basePrice - previewLineDiscountAmount.value);
+  const item = selectedCartItemForDiscount.value;
+  const basePrice = getItemPrice(item);
+  const qty = Math.max(1, item.quantity || 1);
+  const grossLine = basePrice * qty;
+  return Math.max(0, (grossLine - previewLineDiscountTotal.value) / qty);
 });
 
 const applyLineDiscount = () => {
   if (!selectedCartItemForDiscount.value) return;
   const item = selectedCartItemForDiscount.value;
   const basePrice = getItemPrice(item);
+  const qty = Math.max(1, item.quantity || 1);
+  const grossLine = basePrice * qty;
   const val = Number(tempLineDiscountValue.value) || 0;
 
   if (val <= 0) {
     item.discount = 0;
+    item.discountAmount = 0;
     item.discountPercent = 0;
     item.discountType = 'PERCENTAGE';
+    item.fixedDiscountScope = undefined;
   } else if (tempLineDiscountType.value === 'PERCENTAGE') {
     item.discountPercent = Math.min(100, Math.max(0, val));
     item.discount = (basePrice * item.discountPercent) / 100;
+    item.discountAmount = (grossLine * item.discountPercent) / 100;
     item.discountType = 'PERCENTAGE';
-  } else {
-    item.discount = Math.min(basePrice, Math.max(0, val));
-    item.discountPercent = basePrice > 0 ? (item.discount / basePrice) * 100 : 0;
+    item.fixedDiscountScope = undefined;
+  } else if (qty > 1 && tempFixedDiscountScope.value === 'PER_UNIT') {
+    const perUnit = Math.min(basePrice, Math.max(0, val));
+    item.discount = perUnit;
+    item.discountAmount = perUnit * qty;
+    item.discountPercent = basePrice > 0 ? (perUnit / basePrice) * 100 : 0;
     item.discountType = 'FIXED_AMOUNT';
+    item.fixedDiscountScope = 'PER_UNIT';
+  } else {
+    const fixedTotal = Math.min(grossLine, Math.max(0, val));
+    item.discountAmount = fixedTotal;
+    item.discount = qty > 0 ? fixedTotal / qty : 0;
+    item.discountPercent = grossLine > 0 ? (fixedTotal / grossLine) * 100 : 0;
+    item.discountType = 'FIXED_AMOUNT';
+    item.fixedDiscountScope = 'LINE_TOTAL';
   }
   showLineDiscountModal.value = false;
 };
@@ -1480,8 +1657,10 @@ const applyLineDiscount = () => {
 const clearLineDiscount = () => {
   if (!selectedCartItemForDiscount.value) return;
   selectedCartItemForDiscount.value.discount = 0;
+  selectedCartItemForDiscount.value.discountAmount = 0;
   selectedCartItemForDiscount.value.discountPercent = 0;
   selectedCartItemForDiscount.value.discountType = 'PERCENTAGE';
+  selectedCartItemForDiscount.value.fixedDiscountScope = undefined;
   showLineDiscountModal.value = false;
 };
 
@@ -1693,7 +1872,7 @@ const changeDue = computed(() => {
   return Math.max(0, cashReceivedValueTransformed.value - total.value);
 });
 
-const selectPaymentMethod = (method: 'Cash' | 'On Credit' | 'M-Pesa') => {
+const selectPaymentMethod = (method: 'Cash' | 'On Credit' | 'M-Pesa' | 'Bank Transfer' | 'Card') => {
   paymentMethod.value = method;
   if (method === 'Cash') {
     customCashInput.value = '';
@@ -1766,7 +1945,9 @@ const executeSale = async (supervisorAuth: { supervisorId: string; pin: string }
         discount: item.discount,
         discountPercent: item.discountPercent,
         discountType: item.discountType || 'PERCENTAGE',
-        discountAmount: item.discount,
+        discountAmount: (item.discountType === 'FIXED_AMOUNT' && !item.hasPredefinedDiscount)
+          ? getItemLineDiscountTotal(item)
+          : item.discount,
         isWholesale: item.isWholesale,
         hasPredefinedDiscount: item.hasPredefinedDiscount,
         predefinedDiscountLabel: item.predefinedDiscountLabel,
@@ -1792,11 +1973,13 @@ const executeSale = async (supervisorAuth: { supervisorId: string; pin: string }
       discountReason: cartDiscountReason.value || undefined,
       supervisorAuth: supervisorAuth || undefined,
       requiresSupervisorApproval: isApprovalRequired.value || Boolean(supervisorAuth),
-      refCode: paymentMethod.value === 'M-Pesa' 
+      refCode: paymentMethod.value === 'M-Pesa'
         ? `RK${Math.floor(10 + Math.random() * 89)}ZLQ${Math.floor(10 + Math.random() * 89)}M`
-        : paymentMethod.value === 'On Credit'
-          ? `CR-${Math.floor(100000 + Math.random() * 900000)}`
-          : undefined
+        : paymentMethod.value === 'Bank Transfer'
+          ? `BNK-${Math.floor(100000 + Math.random() * 900000)}`
+          : paymentMethod.value === 'On Credit'
+            ? `CR-${Math.floor(100000 + Math.random() * 900000)}`
+            : undefined
     };
 
     const res: any = await vm.handleTransactionCompleted(orderData);

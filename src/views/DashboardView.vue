@@ -136,7 +136,10 @@
           </span>
         </div>
         <div class="relative z-10">
-          <div class="text-base sm:text-lg lg:text-base xl:text-lg 2xl:text-xl font-black font-mono tracking-tight text-emerald-600 amount-kpi truncate">
+          <div
+            class="text-base sm:text-lg lg:text-base xl:text-lg 2xl:text-xl font-black font-mono tracking-tight amount-kpi truncate"
+            :class="grossProfitAmount >= 0 ? 'text-emerald-600' : 'text-rose-600'"
+          >
             {{ animatedGrossProfit }}
           </div>
           <div class="flex items-center text-[11px] text-on-surface-variant font-medium mt-1 gap-1">
@@ -585,6 +588,20 @@
                 </div>
                 <div class="w-full bg-surface-container-high rounded-full h-2">
                   <div class="bg-purple-500 h-2 rounded-full transition-all duration-500" :style="{ width: `${channelPercentages.card}%` }"></div>
+                </div>
+              </div>
+
+              <!-- Channel: Bank Transfer -->
+              <div>
+                <div class="flex justify-between text-xs font-mono font-bold mb-1.5">
+                  <span class="text-on-surface flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-teal-500"></span>
+                    {{ $t('dashboard2.bankTransfer') }}
+                  </span>
+                  <span>{{ animatedPaymentBank }} ({{ channelPercentages.bank }}%)</span>
+                </div>
+                <div class="w-full bg-surface-container-high rounded-full h-2">
+                  <div class="bg-teal-500 h-2 rounded-full transition-all duration-500" :style="{ width: `${channelPercentages.bank}%` }"></div>
                 </div>
               </div>
 
@@ -2679,11 +2696,17 @@ const triggerRealtimeRefresh = (eventType?: string, payload?: any) => {
       }
     }
   } else if (eventType === 'SALE_REVERSED' && payload && cashflowData.value) {
-    const revAmount = Number(payload.reversedAmount) || 0;
+    const revAmount = Number(payload.reversedAmount ?? payload.totalAmount) || 0;
     if (revAmount > 0 && cashflowData.value.sales) {
       cashflowData.value.sales.totalSales = Math.max(0, (Number(cashflowData.value.sales.totalSales) || 0) - revAmount);
       cashflowData.value.sales.transactionsCount = Math.max(0, (Number(cashflowData.value.sales.transactionsCount) || 0) - 1);
-      cashflowData.value.netCashflow = (Number(cashflowData.value.netCashflow) || 0) - revAmount;
+      if (payload.paymentMethod === 'CASH') {
+        cashflowData.value.cashOnHand = Math.max(0, (Number(cashflowData.value.cashOnHand) || 0) - revAmount);
+        cashflowData.value.netCashflow = (Number(cashflowData.value.netCashflow) || 0) - revAmount;
+        if (cashflowData.value.cashInflows !== undefined) {
+          cashflowData.value.cashInflows = Math.max(0, (Number(cashflowData.value.cashInflows) || 0) - revAmount);
+        }
+      }
     }
   }
 
@@ -3238,6 +3261,7 @@ const paymentBreakdown = computed(() => {
     cash: { amount: 0, count: 0 },
     mobile: { amount: 0, count: 0 },
     card: { amount: 0, count: 0 },
+    bank: { amount: 0, count: 0 },
     credit: { amount: 0, count: 0 }
   };
 });
@@ -3246,13 +3270,15 @@ const channelPercentages = computed(() => {
   const c = Number(paymentBreakdown.value.cash.amount) || 0;
   const m = Number(paymentBreakdown.value.mobile.amount) || 0;
   const d = Number(paymentBreakdown.value.card.amount) || 0;
+  const b = Number(paymentBreakdown.value.bank?.amount) || 0;
   const cr = Number(paymentBreakdown.value.credit.amount) || 0;
-  const total = c + m + d + cr;
-  if (total === 0) return { cash: 0, mobile: 0, card: 0, credit: 0 };
+  const total = c + m + d + b + cr;
+  if (total === 0) return { cash: 0, mobile: 0, card: 0, bank: 0, credit: 0 };
   return {
     cash: Math.round((c / total) * 100),
     mobile: Math.round((m / total) * 100),
     card: Math.round((d / total) * 100),
+    bank: Math.round((b / total) * 100),
     credit: Math.round((cr / total) * 100)
   };
 });
@@ -3267,8 +3293,21 @@ const animatedTotalSales = useAnimatedCurrency(() => totalPeriodSales.value, cur
 const animatedTransactionsCount = useAnimatedNumber(() => transactionsCount.value);
 const animatedAvgTicket = useAnimatedCurrency(() => avgTicketAmount.value, currency);
 const animatedNetCashflow = useAnimatedCurrency(() => Math.abs(netCashflowAmount.value), currency);
-const animatedCashInflow = useAnimatedCurrency(() => totalPeriodSales.value + debtorsCollected.value, currency);
-const animatedCashOutflow = useAnimatedCurrency(() => payOutAmount.value + purchasesTotal.value, currency);
+const cashInflowsAmount = computed(() => {
+  if (cashflowData.value?.cashInflows !== undefined) {
+    return Number(cashflowData.value.cashInflows) || 0;
+  }
+  const cashSales = Number(cashflowData.value?.paymentBreakdown?.cash?.amount) || 0;
+  return cashSales + debtorsCollected.value + payInAmount.value;
+});
+const cashOutflowsAmount = computed(() => {
+  if (cashflowData.value?.cashOutflows !== undefined) {
+    return Number(cashflowData.value.cashOutflows) || 0;
+  }
+  return payOutAmount.value + cashDropAmount.value;
+});
+const animatedCashInflow = useAnimatedCurrency(() => cashInflowsAmount.value, currency);
+const animatedCashOutflow = useAnimatedCurrency(() => cashOutflowsAmount.value, currency);
 const animatedCashOnHand = useAnimatedCurrency(() => cashOnHandAmount.value, currency);
 const animatedActiveRegisters = useAnimatedNumber(() => activeRegistersCount.value);
 const animatedTillDiscrepancy = useAnimatedCurrency(() => Math.abs(tillDiscrepancy.value), currency);
@@ -3308,6 +3347,7 @@ const animatedDebtAgingDays60plus = useAnimatedCurrency(() => debtAging.value.da
 const animatedPaymentCash = useAnimatedCurrency(() => Number(paymentBreakdown.value.cash.amount) || 0, currency);
 const animatedPaymentMobile = useAnimatedCurrency(() => Number(paymentBreakdown.value.mobile.amount) || 0, currency);
 const animatedPaymentCard = useAnimatedCurrency(() => Number(paymentBreakdown.value.card.amount) || 0, currency);
+const animatedPaymentBank = useAnimatedCurrency(() => Number(paymentBreakdown.value.bank?.amount) || 0, currency);
 const animatedPaymentCredit = useAnimatedCurrency(() => Number(paymentBreakdown.value.credit.amount) || 0, currency);
 
 // Inventory

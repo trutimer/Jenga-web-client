@@ -385,6 +385,8 @@ export function useAppViewModel() {
       cost: Number(p.costPrice ?? p.cost) || 0,
       price: Number(p.sellingPrice ?? p.price) || 0,
       stock: stockNum,
+      onHandStock: p.onHandStock !== undefined && p.onHandStock !== null ? Number(p.onHandStock) : undefined,
+      reservedStock: p.reservedStock !== undefined && p.reservedStock !== null ? Number(p.reservedStock) : undefined,
       minStock: reorderLvl,
       status: statusType,
       supplier: p.supplierName || p.supplier || '',
@@ -554,6 +556,8 @@ export function useAppViewModel() {
             method = 'M-Pesa';
           } else if (s.paymentMethod === 'CARD') {
             method = 'Card';
+          } else if (s.paymentMethod === 'BANK_TRANSFER' || s.paymentMethod === 'BANK' || s.paymentMethod === 'TRANSFER') {
+            method = 'Bank Transfer';
           } else if (s.paymentMethod === 'CREDIT' || s.paymentMethod === 'ON_CREDIT') {
             method = 'CREDIT';
           } else if (s.paymentMethod) {
@@ -1225,18 +1229,28 @@ export function useAppViewModel() {
       return;
     }
 
-    let pm: 'CASH' | 'CARD' | 'MOBILE' | 'CREDIT' = 'CASH';
+    let pm: 'CASH' | 'CARD' | 'MOBILE' | 'CREDIT' | 'BANK_TRANSFER' = 'CASH';
     if (txn.paymentMethod === 'Card') pm = 'CARD';
     else if (txn.paymentMethod === 'M-Pesa') pm = 'MOBILE';
+    else if (txn.paymentMethod === 'Bank Transfer' || txn.paymentMethod === 'BANK_TRANSFER') pm = 'BANK_TRANSFER';
     else if (txn.paymentMethod === 'On Credit' || txn.paymentMethod === 'CREDIT') pm = 'CREDIT';
 
     const items = txn.items.map((item) => {
-      const activePrice = item.product.price;
+      const activePrice = (item.isWholesale && item.product.wholesalePrice !== undefined && item.product.wholesalePrice !== null)
+        ? item.product.wholesalePrice
+        : item.product.price;
       let discountPercent = item.discountPercent ?? 0;
       let discountAmount = item.discountAmount ?? item.discount ?? 0;
       if (item.discountType === 'FIXED_AMOUNT') {
-        discountAmount = item.discount;
-        discountPercent = activePrice > 0 ? (discountAmount / activePrice) * 100 : 0;
+        const lineGross = activePrice * item.quantity;
+        if (item.hasPredefinedDiscount) {
+          discountAmount = Math.min(activePrice, Math.max(0, item.discount || 0));
+          discountPercent = activePrice > 0 ? (discountAmount / activePrice) * 100 : 0;
+        } else {
+          const fixedTotal = item.discountAmount ?? ((item.discount || 0) * item.quantity);
+          discountAmount = Math.min(lineGross, Math.max(0, fixedTotal));
+          discountPercent = lineGross > 0 ? (discountAmount / lineGross) * 100 : 0;
+        }
       } else if (item.discountPercent !== undefined && item.discountPercent > 0) {
         discountPercent = item.discountPercent;
         discountAmount = (activePrice * discountPercent) / 100;

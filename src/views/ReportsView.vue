@@ -1655,10 +1655,6 @@ const getItemUnitCost = (item: CartItem) => {
       unitCost = (!item.isWholesale && factor > 1) ? (found.cost / factor) : found.cost;
     }
   }
-  if (!unitCost && item.product?.wholesalePrice) {
-    const factor = item.product.conversionFactor && item.product.conversionFactor > 1 ? item.product.conversionFactor : 1;
-    unitCost = (!item.isWholesale && factor > 1) ? (item.product.wholesalePrice / factor) : item.product.wholesalePrice;
-  }
   if (!unitCost && item.product?.price) {
     // Estimated Cost of Goods Sold (70% of selling price) if item cost is unpopulated
     unitCost = item.product.price * 0.70;
@@ -1784,7 +1780,20 @@ const escapeExportHtml = (val: unknown) => {
     .replace(/"/g, '&quot;');
 };
 
+const getExportStoreName = () => {
+  return vm.activeStoreName.value || vm.settings.value.name || localStorage.getItem('storeName') || 'Store';
+};
+
+const getExportBranchName = () => {
+  return (reportCategory.value === 'expenses' ? expenseBranchName.value : '')
+    || vm.activeBranchName.value
+    || localStorage.getItem('branchName')
+    || 'N/A';
+};
+
 const exportToExcelHtml = (title: string, metadata: string, kpis: { label: string, value: string }[], headers: string[], rows: any[][], filename: string) => {
+  const storeName = getExportStoreName();
+  const branchName = getExportBranchName();
   const kpisHtml = kpis.map(k => `
     <td colspan="2" style="background-color: #f8fafc; border: 1px solid #cbd5e1; padding: 10px; text-align: center;">
       <span style="font-size: 9px; color: #64748b; text-transform: uppercase; font-weight: bold; display: block;">${escapeExportHtml(k.label)}</span><br>
@@ -1815,11 +1824,11 @@ const exportToExcelHtml = (title: string, metadata: string, kpis: { label: strin
     <body>
       <table style="border: none;">
         <tr>
-          <td colspan="4" style="font-size: 18px; font-weight: bold; color: #F4511E;">Jenga Store Analytics</td>
+          <td colspan="4" style="font-size: 18px; font-weight: bold; color: #F4511E;">${escapeExportHtml(storeName)}</td>
         </tr>
         <tr>
           <td colspan="4" style="font-size: 10px; color: #64748b;">
-            Store: ${escapeExportHtml(vm.settings.value.name)} | TIN: ${escapeExportHtml(vm.settings.value.tin || 'N/A')}<br>
+            Branch: ${escapeExportHtml(branchName)} | TIN: ${escapeExportHtml(vm.settings.value.tin || 'N/A')}<br>
             Address: ${escapeExportHtml(vm.settings.value.physicalAddress || 'N/A')}
           </td>
         </tr>
@@ -1863,6 +1872,8 @@ const exportToExcelHtml = (title: string, metadata: string, kpis: { label: strin
 };
 
 const exportToPDF = (title: string, metadata: string, kpis: { label: string, value: string }[], headers: string[], rows: any[][]) => {
+  const storeName = getExportStoreName();
+  const branchName = getExportBranchName();
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
@@ -1924,14 +1935,14 @@ const exportToPDF = (title: string, metadata: string, kpis: { label: string, val
       <body>
         <div class="header-container">
           <div>
-            <div class="logo-area">Jenga POS</div>
+            <div class="logo-area">${escapeExportHtml(storeName)}</div>
             <div class="store-info" style="text-align: left; margin-top: 5px;">
               TIN: ${escapeExportHtml(vm.settings.value.tin || 'N/A')}<br>
               Tel: ${escapeExportHtml(vm.settings.value.phone || 'N/A')}
             </div>
           </div>
           <div class="store-info">
-            <strong>${escapeExportHtml(vm.settings.value.name)}</strong><br>
+            <strong>Branch: ${escapeExportHtml(branchName)}</strong><br>
             ${escapeExportHtml(vm.settings.value.physicalAddress || 'N/A')}<br>
             ${escapeExportHtml(vm.settings.value.email || 'N/A')}
           </div>
@@ -2141,7 +2152,8 @@ const handleExportReport = async () => {
     });
 
     kpis = [
-      { label: 'Realized Revenue (Paid)', value: formatCurrency(totalInvoiced.value, currency.value) },
+      { label: 'Total Recognized Sales', value: formatCurrency(totalInvoiced.value, currency.value) },
+      { label: 'Settled / Paid Sales', value: formatCurrency(Math.max(0, totalInvoiced.value - totalUnpaid.value), currency.value) },
       { label: 'Unpaid Receivables', value: formatCurrency(totalUnpaid.value, currency.value) },
       { label: 'Voided / Reversals', value: formatCurrency(totalVoided.value, currency.value) },
       { label: 'Gross Profit / Loss', value: `${totalProfit.value >= 0 ? '+' : ''}${formatCurrency(totalProfit.value, currency.value)}` }

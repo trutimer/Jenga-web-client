@@ -392,6 +392,22 @@
 
         <!-- 4. STOCK TRANSFER DETAILS + PRODUCTS -->
         <div v-if="details?.stockTransfer" class="space-y-4">
+          <div
+            v-if="isShortfallReceipt"
+            class="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-900"
+          >
+            <AlertTriangle class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div class="space-y-1 flex-1">
+              <span class="font-bold block">Shortfall Receipt Approval Required (Stock Not Yet Credited)</span>
+              <p class="text-[11px] leading-relaxed">
+                Receiver counted <strong class="font-mono">{{ parsedPayload.totalProposedReceived ?? '—' }}</strong> out of
+                <strong class="font-mono">{{ parsedPayload.totalExpectedRemaining ?? '—' }}</strong> expected unit(s)
+                (<strong class="font-mono text-rose-700">{{ parsedPayload.totalShortfall ?? '—' }} unreceived shortfall</strong>).
+                Remainder action: <strong>{{ discrepancyActionLabel }}</strong>. Approving will credit the counted units to destination inventory and apply this resolution.
+              </p>
+            </div>
+          </div>
+
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/60 text-xs">
             <div>
               <span class="text-[10px] font-mono uppercase text-on-surface-variant block">Transfer #</span>
@@ -408,12 +424,59 @@
               <span v-if="details.stockTransfer.destinationBranchName" class="text-[10px] text-on-surface-variant block">{{ details.stockTransfer.destinationBranchName }}</span>
             </div>
             <div>
-              <span class="text-[10px] font-mono uppercase text-on-surface-variant block">Total Value</span>
-              <span class="font-mono font-bold text-primary">{{ formatCurrency(details.stockTransfer.totalCostValue) }}</span>
+              <span class="text-[10px] font-mono uppercase text-on-surface-variant block">{{ isShortfallReceipt ? 'Previous Status' : 'Total Value' }}</span>
+              <span v-if="isShortfallReceipt" class="font-mono font-bold text-on-surface">{{ parsedPayload.previousStatus || details.stockTransfer.status }}</span>
+              <span v-else class="font-mono font-bold text-primary">{{ formatCurrency(details.stockTransfer.totalCostValue) }}</span>
             </div>
           </div>
 
-          <div v-if="details.stockTransfer.items?.length" class="rounded-xl border border-outline-variant/70 overflow-hidden">
+          <!-- Shortfall Receipt Comparison Table -->
+          <div v-if="isShortfallReceipt && shortfallItems.length > 0" class="rounded-xl border border-outline-variant/70 overflow-hidden">
+            <div class="px-4 py-2.5 bg-surface-container-low border-b border-outline-variant/60 flex items-center justify-between">
+              <div class="flex items-center gap-2 text-xs font-bold text-on-surface">
+                <Package class="w-4 h-4 text-primary" />
+                <span>Shortfall Receipt Breakdown ({{ shortfallItems.length }} item{{ shortfallItems.length === 1 ? '' : 's' }})</span>
+              </div>
+              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-amber-500/10 text-amber-800 font-bold">
+                {{ discrepancyActionLabel }}
+              </span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-surface-container-lowest border-b border-outline-variant/50 text-[10px] font-mono uppercase text-on-surface-variant">
+                    <th class="py-2.5 px-3">Product</th>
+                    <th class="py-2.5 px-3 text-right">Expected</th>
+                    <th class="py-2.5 px-3 text-right">Proposed Receive</th>
+                    <th class="py-2.5 px-3 text-right">Shortfall</th>
+                    <th class="py-2.5 px-3 text-right">Unit Cost</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-outline-variant/40">
+                  <tr
+                    v-for="(item, idx) in shortfallItems"
+                    :key="item.productId || idx"
+                    :class="Number(item.shortfall || 0) > 0 ? 'bg-amber-500/5' : ''"
+                  >
+                    <td class="py-2.5 px-3">
+                      <div class="font-bold text-on-surface">{{ item.productName }}</div>
+                      <div v-if="item.productSku" class="text-[10px] font-mono text-on-surface-variant">SKU: {{ item.productSku }}</div>
+                      <div v-if="item.notes" class="text-[10px] text-on-surface-variant italic mt-0.5">{{ item.notes }}</div>
+                    </td>
+                    <td class="py-2.5 px-3 text-right font-mono font-semibold text-on-surface">{{ item.expectedRemaining }}</td>
+                    <td class="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">{{ item.receivedQuantity }}</td>
+                    <td class="py-2.5 px-3 text-right font-mono font-black" :class="Number(item.shortfall || 0) > 0 ? 'text-rose-600' : 'text-outline'">
+                      {{ item.shortfall }}
+                    </td>
+                    <td class="py-2.5 px-3 text-right font-mono">{{ formatCurrency(item.unitCost) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Standard Transfer Dispatch Items Table -->
+          <div v-else-if="details.stockTransfer.items?.length" class="rounded-xl border border-outline-variant/70 overflow-hidden">
             <div class="px-4 py-2.5 bg-surface-container-low border-b border-outline-variant/60 flex items-center gap-2 text-xs font-bold text-on-surface">
               <Package class="w-4 h-4 text-primary" />
               <span>Products to Transfer ({{ details.stockTransfer.items.length }})</span>
@@ -681,6 +744,25 @@ const isPoCancellation = computed(() => {
   return String(parsedPayload.value.operation || '').toUpperCase() === 'CANCEL_PURCHASE_ORDER';
 });
 
+const isShortfallReceipt = computed(() => {
+  return String(parsedPayload.value.operation || '').toUpperCase() === 'CONFIRM_SHORTFALL_RECEIPT';
+});
+
+const shortfallItems = computed<any[]>(() => {
+  const items = parsedPayload.value.receivedItems;
+  return Array.isArray(items) ? items : [];
+});
+
+const discrepancyActionLabel = computed(() => {
+  const action = String(parsedPayload.value.discrepancyAction || '').toUpperCase();
+  switch (action) {
+    case 'RETURN_TO_SOURCE': return 'Return Remainder to Source';
+    case 'WRITE_OFF_SHRINKAGE': return 'Write Off Shrinkage (Lost / Damaged)';
+    case 'KEEP_IN_TRANSIT': return 'Keep Remainder In Transit';
+    default: return action || 'Keep In Transit';
+  }
+});
+
 const isDamagedAdjustment = computed(() => {
   const t = props.details?.stockAdjustmentContext?.adjustmentType || parsedPayload.value.type;
   return String(t || '').toUpperCase() === 'DAMAGED';
@@ -715,7 +797,7 @@ const amountLabel = computed(() => {
     case 'SALE_DISCOUNT': return 'Discount Amount';
     case 'STOCK_ADJUSTMENT': return isDamagedAdjustment.value ? 'Financial Loss' : 'Stock Valuation';
     case 'PURCHASE_RETURN': return 'Refund / Credit Value';
-    case 'STOCK_TRANSFER': return 'Transfer Value';
+    case 'STOCK_TRANSFER': return isShortfallReceipt.value ? 'Receipt Batch Value' : 'Transfer Value';
     default: return 'Request Amount';
   }
 });
@@ -757,7 +839,17 @@ const HIDDEN_SNAPSHOT_KEYS = new Set([
   'quantity',
   'costPrice',
   'sellingPrice',
-  'valuationAmount'
+  'valuationAmount',
+  'previousStatus',
+  'discrepancyAction',
+  'totalExpectedRemaining',
+  'totalProposedReceived',
+  'totalShortfall',
+  'receivedItems',
+  'sourceLocationName',
+  'destinationLocationName',
+  'totalCostValue',
+  'autoConfirm'
 ]);
 
 const formatKeyLabel = (key: string): string => {

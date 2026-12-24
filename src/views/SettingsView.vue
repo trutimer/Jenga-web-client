@@ -629,6 +629,7 @@
                           <RefreshCw v-else-if="policy.actionType === 'SALE_REVERSAL'" class="w-5 h-5" />
                           <Coins v-else-if="policy.actionType === 'CREDIT_SALE'" class="w-5 h-5" />
                           <Landmark v-else-if="policy.actionType === 'EXPENSE_PAYOUT'" class="w-5 h-5" />
+                          <Truck v-else-if="policy.actionType === 'STOCK_TRANSFER'" class="w-5 h-5" />
                           <Percent v-else-if="policy.actionType === 'SALE_DISCOUNT'" class="w-5 h-5" />
                           <Sliders v-else class="w-5 h-5" />
                         </div>
@@ -2490,7 +2491,8 @@ import {
   Tag,
   Percent,
   Plus,
-  Trash2
+  Trash2,
+  Truck
 } from 'lucide-vue-next';
 import { makerCheckerService } from '../services/makerCheckerService';
 import { branchPricingService } from '../services/branchPricingService';
@@ -3177,6 +3179,7 @@ const ALL_MAKER_CHECKER_ACTIONS: MakerCheckerAction[] = [
   'CREDIT_SALE',
   'EXPENSE_PAYOUT',
   'STOCK_ADJUSTMENT',
+  'STOCK_TRANSFER',
   'SALE_DISCOUNT'
 ];
 

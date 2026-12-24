@@ -878,7 +878,13 @@
 
                       <!-- Qty Sold -->
                       <td class="px-4 py-3 text-center font-mono font-bold text-on-surface whitespace-nowrap">
-                        {{ s.itemQuantity }}
+                        <span>{{ s.itemQuantity }}</span>
+                        <span
+                          v-if="s.isWholesale"
+                          class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-amber-500/15 text-amber-700 border border-amber-500/30"
+                        >
+                          Wholesale{{ (product?.conversionFactor || 1) > 1 ? ` (${s.itemQuantity * (product?.conversionFactor || 1)} pcs)` : '' }}
+                        </span>
                       </td>
 
                       <!-- Unit Price -->
@@ -2437,9 +2443,15 @@ const handleSaveBranchPrice = async () => {
     return;
   }
 
+  const conv = Number(product.value.conversionFactor) || 1;
+  const wPrice = branchPriceForm.value.wholesalePrice ? Number(branchPriceForm.value.wholesalePrice) : null;
+  if (conv > 1 && wPrice !== null && wPrice > 0 && wPrice <= rPrice) {
+    showToast('Wholesale price (pack price) must be greater than the retail price when Units/Pack > 1.', 'error');
+    return;
+  }
+
   isSavingBranchPrice.value = true;
   try {
-    const wPrice = branchPriceForm.value.wholesalePrice ? Number(branchPriceForm.value.wholesalePrice) : null;
     await branchPricingService.upsertBranchPrice({
       storeBranchId: row.branchId,
       productId: product.value.id,
@@ -2481,6 +2493,14 @@ const openEditModal = () => {
 const handleSaveEdit = async () => {
   if (!product.value) return;
   const p = product.value;
+  const rPrice = parseFloat(editForm.value.price) || 0;
+  const conv = parseFloat(editForm.value.conversionFactor) || 1;
+  const wPrice = editForm.value.wholesalePrice ? parseFloat(editForm.value.wholesalePrice) : 0;
+  if (conv > 1 && wPrice > 0 && wPrice <= rPrice) {
+    showToast('Wholesale price (pack price) must be greater than the retail price when Units/Pack > 1.', 'error');
+    return;
+  }
+
   isSubmitting.value = true;
 
   try {
@@ -2792,7 +2812,7 @@ const getStockAdvisoryMessage = (p: Product) => {
 
 const isMovementInbound = (type?: string) => {
   const t = (type || '').toUpperCase();
-  return t === 'PURCHASE' || t === 'IN' || t === 'RETURN';
+  return t === 'PURCHASE' || t === 'IN' || t === 'RETURN' || t === 'TRANSFER_IN' || t === 'ADJUSTMENT_IN';
 };
 
 const formatMovementType = (type?: string) => {
@@ -2801,7 +2821,11 @@ const formatMovementType = (type?: string) => {
   if (t === 'SALE') return 'Sale Outbound';
   if (t === 'DAMAGED') return 'Damaged Loss';
   if (t === 'ADJUSTMENT') return 'Adjustment';
+  if (t === 'ADJUSTMENT_IN') return 'Adjustment In';
   if (t === 'RETURN') return 'Return';
+  if (t === 'TRANSFER_IN') return 'Transfer In';
+  if (t === 'TRANSFER_OUT') return 'Transfer Out';
+  if (t === 'INTERNAL_USE') return 'Internal Use';
   return t || 'Movement';
 };
 

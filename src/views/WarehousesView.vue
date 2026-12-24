@@ -711,6 +711,7 @@
       :transfer="selectedTransfer"
       :canConfirm="canConfirmThisTransfer(selectedTransfer)"
       :canCancel="canCancelTransfer"
+      :canApprove="canApproveTransfer"
       :confirmRestrictionReason="getConfirmRestrictionReason(selectedTransfer)"
       @close="showTransferDetailsModal = false; selectedTransfer = null"
       @updated="onTransferUpdated"
@@ -842,6 +843,10 @@ const getConfirmRestrictionReason = (tr?: StockTransfer | null): string | null =
 
 const canCancelTransfer = computed(() =>
   isStoreAdmin.value || vm.hasPermission('stock_transfer:cancel')
+);
+
+const canApproveTransfer = computed(() =>
+  isStoreAdmin.value || vm.hasPermission('maker_checker:approve')
 );
 
 const canConsume = computed(() =>
@@ -1171,9 +1176,10 @@ const filteredLocations = computed(() => {
 // Transfers Status Filter
 const transferStatuses = [
   { id: 'ALL', label: 'All Transfers' },
+  { id: 'PENDING_APPROVAL', label: 'Pending Approval' },
+  { id: 'PENDING_RECEIPT_APPROVAL', label: 'Receipt Approval' },
   { id: 'IN_TRANSIT', label: 'In Transit' },
   { id: 'PARTIALLY_RECEIVED', label: 'Partially Received' },
-  { id: 'PENDING_APPROVAL', label: 'Pending Approval' },
   { id: 'COMPLETED', label: 'Completed' },
   { id: 'CANCELLED', label: 'Cancelled' }
 ];
@@ -1250,11 +1256,16 @@ const onLocationSaved = (saved: InventoryLocation) => {
 const onTransferCreated = (created: StockTransfer) => {
   transfers.value.unshift(created);
   fetchLedger();
+  warehouseService.getLocations(getResolvedStoreId()).then(locs => { locations.value = filterLocationsForView(locs); }).catch(() => {});
   vm.fetchProducts(undefined, { force: true }).catch(() => {});
-  // Open Delivery Bus Animation in Dispatch Mode
-  successModalTransfer.value = created;
-  successModalMode.value = 'dispatch';
-  showSuccessModal.value = true;
+  if (created.status === 'PENDING_APPROVAL') {
+    showToast(`Transfer ${created.transferNumber} submitted for Maker-Checker approval. Requested quantities are held until Checker authorization.`, 'info');
+  } else {
+    // Open Delivery Bus Animation in Dispatch Mode
+    successModalTransfer.value = created;
+    successModalMode.value = 'dispatch';
+    showSuccessModal.value = true;
+  }
 };
 
 const onTransferUpdated = (updated: StockTransfer) => {
@@ -1268,13 +1279,19 @@ const onTransferUpdated = (updated: StockTransfer) => {
   warehouseService.getLocations(getResolvedStoreId()).then(locs => { locations.value = filterLocationsForView(locs); }).catch(() => {});
   vm.fetchProducts(undefined, { force: true }).catch(() => {});
 
-  if (updated.status === 'COMPLETED' || updated.status === 'PARTIALLY_RECEIVED') {
+  if (updated.status === 'PENDING_RECEIPT_APPROVAL') {
+    showToast(`Shortfall receipt for ${updated.transferNumber} submitted for Checker approval. Destination stock will update once approved.`, 'info');
+  } else if (updated.status === 'COMPLETED' || updated.status === 'PARTIALLY_RECEIVED') {
     // Open Delivery Bus Animation in Receive Mode (Arrived / Partial or Full)
     successModalTransfer.value = updated;
     successModalMode.value = 'receive';
     showSuccessModal.value = true;
   } else if (updated.status === 'CANCELLED') {
     showToast(t('warehouses.transferCancelledSuccess') || 'Stock transfer cancelled', 'info');
+  } else if (updated.status === 'REJECTED') {
+    showToast(`Transfer ${updated.transferNumber} was rejected.`, 'info');
+  } else if (updated.status === 'IN_TRANSIT') {
+    showToast(`Transfer ${updated.transferNumber} is now In Transit.`, 'success');
   } else {
     showToast(t('warehouses.transferConfirmedSuccess'), 'success');
   }
@@ -1341,6 +1358,7 @@ const formatTransferStatus = (st: StockTransferStatus) => {
     case 'IN_TRANSIT': return 'In Transit';
     case 'PARTIALLY_RECEIVED': return 'Partially Received';
     case 'PENDING_APPROVAL': return 'Pending Approval';
+    case 'PENDING_RECEIPT_APPROVAL': return 'Receipt Approval';
     case 'COMPLETED': return 'Completed';
     case 'CANCELLED': return 'Cancelled';
     case 'REJECTED': return 'Rejected';
@@ -1353,6 +1371,7 @@ const getStatusBadgeClass = (st: StockTransferStatus) => {
     case 'IN_TRANSIT': return 'bg-amber-500/10 text-amber-700 border-amber-500/30';
     case 'PARTIALLY_RECEIVED': return 'bg-purple-500/10 text-purple-700 border-purple-500/30';
     case 'PENDING_APPROVAL': return 'bg-blue-500/10 text-blue-700 border-blue-500/30';
+    case 'PENDING_RECEIPT_APPROVAL': return 'bg-indigo-500/10 text-indigo-700 border-indigo-500/30';
     case 'COMPLETED': return 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30';
     case 'CANCELLED': return 'bg-error/10 text-error border-error/30';
     case 'REJECTED': return 'bg-error/10 text-error border-error/30';

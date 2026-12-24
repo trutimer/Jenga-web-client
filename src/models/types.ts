@@ -11,6 +11,8 @@ export interface Product {
   costPrice?: number;
   sellingPrice?: number;
   stock: number;
+  onHandStock?: number;
+  reservedStock?: number;
   minStock: number;
   image?: string;
   status: 'In Stock' | 'Low Stock' | 'Out of Stock' | 'Soon to expire' | 'Expired';
@@ -48,6 +50,7 @@ export interface CartItem {
   discountPercent?: number; // percentage discount applied (0-100)
   discountType?: 'PERCENTAGE' | 'FIXED_AMOUNT';
   discountAmount?: number;
+  fixedDiscountScope?: 'LINE_TOTAL' | 'PER_UNIT';
   subtotal?: number;
   profit?: number;
   isWholesale?: boolean;
@@ -68,7 +71,7 @@ export interface Transaction {
   tax: number;
   total: number;
   grossProfit?: number;
-  paymentMethod: 'Cash' | 'Card' | 'M-Pesa' | 'On Credit' | 'CREDIT' | string;
+  paymentMethod: 'Cash' | 'Card' | 'M-Pesa' | 'Bank Transfer' | 'BANK_TRANSFER' | 'On Credit' | 'CREDIT' | string;
   amountReceived: number;
   changeDue: number;
   refCode?: string;
@@ -588,6 +591,7 @@ export type StockTransferStatus =
   | 'PENDING_APPROVAL'
   | 'IN_TRANSIT'
   | 'PARTIALLY_RECEIVED'
+  | 'PENDING_RECEIPT_APPROVAL'
   | 'COMPLETED'
   | 'REJECTED'
   | 'CANCELLED';
@@ -1032,6 +1036,8 @@ export interface CashflowVelocityTrendPoint {
 
 export interface CashflowOverview {
   period: string;
+  cashInflows?: number;
+  cashOutflows?: number;
   netCashflow: number;
   netCashflowStatus: 'SURPLUS' | 'DEFICIT';
   cashOnHand: number;
@@ -1056,6 +1062,7 @@ export interface CashflowOverview {
     cash: PaymentChannelDetail;
     mobile: PaymentChannelDetail;
     card: PaymentChannelDetail;
+    bank?: PaymentChannelDetail;
     credit: PaymentChannelDetail;
   };
   debtors: {

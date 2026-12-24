@@ -74,6 +74,111 @@
           <span><strong>Reason:</strong> {{ transfer.rejectionReason }}</span>
         </div>
 
+        <!-- Maker-Checker Pending Approval Callout -->
+        <div
+          v-if="(transfer.status === 'PENDING_APPROVAL' || transfer.status === 'PENDING_RECEIPT_APPROVAL') && !isConfirming && !isCancelling"
+          class="p-4 rounded-xl bg-indigo-500/10 border border-indigo-500/30 space-y-3"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-start gap-2.5 text-xs text-indigo-950">
+              <ShieldCheck class="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+              <div>
+                <span class="font-bold block">
+                  {{ transfer.status === 'PENDING_RECEIPT_APPROVAL'
+                    ? 'Shortfall Receipt Pending Maker-Checker Approval'
+                    : 'Transfer Dispatch Pending Maker-Checker Approval' }}
+                </span>
+                <span class="text-[11px] text-indigo-900/80 block mt-0.5">
+                  {{ transfer.status === 'PENDING_RECEIPT_APPROVAL'
+                    ? 'Destination stock has NOT been credited yet. A checker must review and approve this shortfall receipt before units are counted.'
+                    : 'Source inventory is reserved. Stock will dispatch once an authorized checker approves this transfer.' }}
+                </span>
+              </div>
+            </div>
+            <span v-if="pendingMcDetails?.request?.requestNumber" class="px-2 py-0.5 rounded font-mono text-[10px] font-bold bg-indigo-500/15 text-indigo-800 shrink-0">
+              {{ pendingMcDetails.request.requestNumber }}
+            </span>
+          </div>
+
+          <div v-if="transfer.status === 'PENDING_RECEIPT_APPROVAL' && pendingShortfallItems.length > 0" class="rounded-lg border border-indigo-500/20 bg-surface overflow-x-auto">
+            <div class="px-3 py-2 border-b border-outline-variant/50 flex items-center justify-between text-[11px]">
+              <span class="font-bold text-on-surface">Proposed Shortfall Receipt Breakdown</span>
+              <span class="font-mono font-bold text-indigo-700">{{ pendingDiscrepancyLabel }}</span>
+            </div>
+            <table class="w-full text-left text-[11px] border-collapse">
+              <thead>
+                <tr class="bg-surface-container-low border-b border-outline-variant/50 text-[10px] font-mono uppercase text-on-surface-variant">
+                  <th class="py-1.5 px-3">Product</th>
+                  <th class="py-1.5 px-2 text-right">Expected</th>
+                  <th class="py-1.5 px-2 text-right">Proposed Receive</th>
+                  <th class="py-1.5 px-3 text-right">Shortfall</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-outline-variant/40">
+                <tr v-for="(it, idx) in pendingShortfallItems" :key="it.productId || idx">
+                  <td class="py-1.5 px-3 font-semibold text-on-surface">{{ it.productName }}</td>
+                  <td class="py-1.5 px-2 text-right font-mono">{{ it.expectedRemaining }}</td>
+                  <td class="py-1.5 px-2 text-right font-mono font-bold text-emerald-700">{{ it.receivedQuantity }}</td>
+                  <td class="py-1.5 px-3 text-right font-mono font-bold text-rose-600">{{ it.shortfall }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-if="pendingPayload.notes" class="px-3 py-2 border-t border-outline-variant/40 text-[11px] text-on-surface-variant italic">
+              Notes: {{ pendingPayload.notes }}
+            </p>
+          </div>
+
+          <div v-if="isRejectingApproval" class="p-3 rounded-lg bg-surface border border-error/30 space-y-2">
+            <label class="text-[11px] font-bold text-error uppercase tracking-wider block">Rejection Reason *</label>
+            <input
+              type="text"
+              v-model="rejectApprovalReason"
+              placeholder="e.g. Recount required / unauthorized transfer"
+              class="w-full px-3 py-1.5 rounded-lg border border-error/30 bg-surface text-xs outline-none focus:border-error"
+            />
+            <div class="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                @click="isRejectingApproval = false; errorMessage = ''"
+                class="px-3 py-1 rounded-lg border border-outline-variant text-xs font-bold text-on-surface hover:bg-surface-container bg-transparent cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                :disabled="isSubmitting || rejectApprovalReason.trim().length < 3"
+                @click="handleRejectApproval"
+                class="px-3.5 py-1 rounded-lg bg-error text-white text-xs font-bold hover:opacity-95 flex items-center gap-1.5 cursor-pointer border-0 disabled:opacity-50"
+              >
+                <Loader2 v-if="isSubmitting" class="w-3.5 h-3.5 animate-spin" />
+                <span>Confirm Reject</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-else-if="canApprove && transfer.makerCheckerRequestId" class="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              :disabled="isSubmitting"
+              @click="isRejectingApproval = true; errorMessage = ''"
+              class="px-3.5 py-1.5 rounded-lg border border-error/30 text-error hover:bg-error/10 text-xs font-bold flex items-center gap-1.5 cursor-pointer bg-surface"
+            >
+              <ShieldAlert class="w-3.5 h-3.5" />
+              <span>Reject Request</span>
+            </button>
+            <button
+              type="button"
+              :disabled="isSubmitting"
+              @click="handleApproveRequest"
+              class="px-4 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer border-0 disabled:opacity-50"
+            >
+              <Loader2 v-if="isSubmitting" class="w-3.5 h-3.5 animate-spin" />
+              <ShieldCheck v-else class="w-3.5 h-3.5" />
+              <span>Approve {{ transfer.status === 'PENDING_RECEIPT_APPROVAL' ? 'Shortfall Receipt' : 'Transfer' }}</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Transfer Items Table -->
         <div class="space-y-2">
           <span class="text-xs font-bold text-on-surface uppercase tracking-wider block">
@@ -338,6 +443,16 @@
             />
           </div>
 
+          <div
+            v-if="hasShortfall"
+            class="p-2.5 rounded-lg bg-indigo-500/10 border border-indigo-500/25 text-indigo-900 text-[11px] flex items-start gap-2"
+          >
+            <ShieldCheck class="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+            <span>
+              Because received quantities are less than expected, if Maker-Checker transfer approval is enabled, this receipt will await Checker approval before inventory is added at destination.
+            </span>
+          </div>
+
           <div class="flex items-center justify-end gap-2 pt-2">
             <button
               type="button"
@@ -458,25 +573,31 @@ import {
   CheckCircle2, 
   Ban, 
   AlertCircle, 
-  Loader2 
+  Loader2,
+  ShieldCheck,
+  ShieldAlert
 } from 'lucide-vue-next';
 import type {
   StockTransfer,
   StockTransferItem,
   StockTransferStatus,
-  StockTransferDiscrepancyAction
+  StockTransferDiscrepancyAction,
+  MakerCheckerRequestDetails
 } from '../../models/types';
 import { warehouseService } from '../../services/warehouseService';
+import { makerCheckerService } from '../../services/makerCheckerService';
 
 const props = withDefaults(defineProps<{
   isOpen: boolean;
   transfer?: StockTransfer | null;
   canConfirm?: boolean;
   canCancel?: boolean;
+  canApprove?: boolean;
   confirmRestrictionReason?: string | null;
 }>(), {
   canConfirm: true,
   canCancel: true,
+  canApprove: false,
   confirmRestrictionReason: null
 });
 
@@ -487,9 +608,12 @@ const emit = defineEmits<{
 
 const isConfirming = ref(false);
 const isCancelling = ref(false);
+const isRejectingApproval = ref(false);
 const isSubmitting = ref(false);
 const cancelReason = ref('');
+const rejectApprovalReason = ref('');
 const errorMessage = ref('');
+const pendingMcDetails = ref<MakerCheckerRequestDetails | null>(null);
 
 interface ReceiptItemInput {
   productId: string;
@@ -513,14 +637,51 @@ const receiptForm = reactive<{
 });
 
 watch(
-  () => [props.isOpen, props.transfer?.id],
-  () => {
+  () => [props.isOpen, props.transfer?.id, props.transfer?.status, props.transfer?.makerCheckerRequestId],
+  async ([open]) => {
     isConfirming.value = false;
     isCancelling.value = false;
+    isRejectingApproval.value = false;
     errorMessage.value = '';
     cancelReason.value = '';
-  }
+    rejectApprovalReason.value = '';
+    pendingMcDetails.value = null;
+    if (
+      open &&
+      props.transfer &&
+      props.transfer.makerCheckerRequestId &&
+      (props.transfer.status === 'PENDING_APPROVAL' || props.transfer.status === 'PENDING_RECEIPT_APPROVAL')
+    ) {
+      try {
+        pendingMcDetails.value = await makerCheckerService.getRequestDetails({
+          id: props.transfer.makerCheckerRequestId,
+          requestNumber: props.transfer.transferNumber,
+          actionType: 'STOCK_TRANSFER',
+          title: props.transfer.transferNumber,
+          status: 'PENDING',
+          entityId: props.transfer.id,
+          createdAt: props.transfer.createdAt || new Date().toISOString()
+        });
+      } catch {
+        // Non-blocking fallback
+      }
+    }
+  },
+  { immediate: true }
 );
+
+const pendingPayload = computed<Record<string, any>>(() => pendingMcDetails.value?.parsedPayload || {});
+const pendingShortfallItems = computed<any[]>(() =>
+  Array.isArray(pendingPayload.value.receivedItems) ? pendingPayload.value.receivedItems : []
+);
+const pendingDiscrepancyLabel = computed(() => {
+  switch (String(pendingPayload.value.discrepancyAction || '').toUpperCase()) {
+    case 'RETURN_TO_SOURCE': return 'Return to Source';
+    case 'WRITE_OFF_SHRINKAGE': return 'Write Off Shrinkage';
+    case 'KEEP_IN_TRANSIT': return 'Keep In Transit';
+    default: return pendingPayload.value.discrepancyAction || 'Keep In Transit';
+  }
+});
 
 const formatBulkPieceBreakdown = (bulk?: number, pcs?: number): string => {
   const b = Number(bulk || 0);
@@ -657,6 +818,43 @@ const handleExecuteCancel = async () => {
   }
 };
 
+const handleApproveRequest = async () => {
+  if (!props.transfer?.makerCheckerRequestId) return;
+  errorMessage.value = '';
+  isSubmitting.value = true;
+  try {
+    await makerCheckerService.approveRequest(props.transfer.makerCheckerRequestId);
+    const refreshed = await warehouseService.getTransferById(props.transfer.id);
+    emit('updated', refreshed);
+    emit('close');
+  } catch (err: any) {
+    errorMessage.value = err.message || 'Failed to approve request';
+  } finally {
+    isSubmitting.value = false;
+  }
+};
+
+const handleRejectApproval = async () => {
+  if (!props.transfer?.makerCheckerRequestId) return;
+  if (rejectApprovalReason.value.trim().length < 3) {
+    errorMessage.value = 'Please enter a valid rejection reason (at least 3 characters).';
+    return;
+  }
+  errorMessage.value = '';
+  isSubmitting.value = true;
+  try {
+    await makerCheckerService.rejectRequest(props.transfer.makerCheckerRequestId, rejectApprovalReason.value.trim());
+    const refreshed = await warehouseService.getTransferById(props.transfer.id);
+    emit('updated', refreshed);
+    isRejectingApproval.value = false;
+    emit('close');
+  } catch (err: any) {
+    errorMessage.value = err.message || 'Failed to reject request';
+  } finally {
+    isSubmitting.value = false;
+  }
+};
+
 const handlePrintGatePass = () => {
   window.print();
 };
@@ -666,6 +864,7 @@ const formatStatus = (status: StockTransferStatus) => {
     case 'IN_TRANSIT': return 'In Transit';
     case 'PARTIALLY_RECEIVED': return 'Partially Received';
     case 'PENDING_APPROVAL': return 'Pending Approval';
+    case 'PENDING_RECEIPT_APPROVAL': return 'Receipt Approval';
     case 'COMPLETED': return 'Completed';
     case 'CANCELLED': return 'Cancelled';
     case 'REJECTED': return 'Rejected';
@@ -678,6 +877,7 @@ const getStatusBadgeClass = (status: StockTransferStatus) => {
     case 'IN_TRANSIT': return 'bg-amber-500/10 text-amber-700 border-amber-500/30';
     case 'PARTIALLY_RECEIVED': return 'bg-purple-500/10 text-purple-700 border-purple-500/30';
     case 'PENDING_APPROVAL': return 'bg-blue-500/10 text-blue-700 border-blue-500/30';
+    case 'PENDING_RECEIPT_APPROVAL': return 'bg-indigo-500/10 text-indigo-700 border-indigo-500/30';
     case 'COMPLETED': return 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30';
     case 'CANCELLED': return 'bg-error/10 text-error border-error/30';
     case 'REJECTED': return 'bg-error/10 text-error border-error/30';

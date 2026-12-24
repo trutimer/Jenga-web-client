@@ -2025,10 +2025,11 @@ const handleAddProduct = async () => {
 
   const newSizeVal = newProdConversionFactor.value ? parseInt(String(newProdConversionFactor.value).trim()) : 0;
   const newWholesaleStr = String(newProdWholesalePrice.value || '').trim();
-  const hasNewWholesalePrice = newWholesaleStr !== '' && !isNaN(parseFloat(newWholesaleStr));
+  const newWholesaleNum = parseFloat(newWholesaleStr);
+  const hasNewWholesalePrice = newWholesaleStr !== '' && !isNaN(newWholesaleNum) && newWholesaleNum > 0;
 
-  if (newSizeVal > 1 && !hasNewWholesalePrice) {
-    showToast('Wholesale Price is mandatory when Product Size is specified.', 'error');
+  if (newSizeVal > 1 && hasNewWholesalePrice && newWholesaleNum <= priceNum) {
+    showToast('Wholesale price (pack price) must be greater than the retail selling price when Units/Pack > 1.', 'error');
     return;
   }
 
@@ -2245,10 +2246,11 @@ const handleEditProduct = async () => {
 
   const editSizeVal = editProdConversionFactor.value ? parseInt(String(editProdConversionFactor.value).trim()) : 0;
   const editWholesaleStr = String(editProdWholesalePrice.value || '').trim();
-  const hasEditWholesalePrice = editWholesaleStr !== '' && !isNaN(parseFloat(editWholesaleStr));
+  const editWholesaleNum = parseFloat(editWholesaleStr);
+  const hasEditWholesalePrice = editWholesaleStr !== '' && !isNaN(editWholesaleNum) && editWholesaleNum > 0;
 
-  if (editSizeVal > 1 && !hasEditWholesalePrice) {
-    showToast('Wholesale Price is mandatory when Product Size is specified.', 'error');
+  if (editSizeVal > 1 && hasEditWholesalePrice && editWholesaleNum <= priceNum) {
+    showToast('Wholesale price (pack price) must be greater than the retail selling price when Units/Pack > 1.', 'error');
     return;
   }
 
