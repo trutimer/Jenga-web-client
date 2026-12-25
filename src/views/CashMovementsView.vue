@@ -115,11 +115,11 @@
               {{ formatCurrency(stat.summary.netMovement, settings.currency) }}
             </span>
             <div class="flex justify-between text-xs text-on-surface-variant mt-2 border-t border-outline-variant/50 pt-3 font-mono">
-              <span class="text-emerald-600 font-bold">{{ $t('cashMovements.inSummary', { amount: stat.summary.totalPayIn }) }}</span>
-              <span class="text-amber-600 font-bold">{{ $t('cashMovements.outSummary', { amount: stat.summary.totalPayOut }) }}</span>
+              <span class="text-emerald-600 font-bold">{{ $t('cashMovements.inSummary', { amount: formatCurrencyWithoutSymbol(stat.summary.totalPayIn, settings.currency) }) }}</span>
+              <span class="text-amber-600 font-bold">{{ $t('cashMovements.outSummary', { amount: formatCurrencyWithoutSymbol(stat.summary.totalPayOut, settings.currency) }) }}</span>
             </div>
             <div class="text-xs text-on-surface-variant text-right font-mono text-error font-bold mt-1">
-              {{ $t('cashMovements.dropSummary', { amount: stat.summary.totalCashDrop }) }}
+              {{ $t('cashMovements.dropSummary', { amount: formatCurrencyWithoutSymbol(stat.summary.totalCashDrop, settings.currency) }) }}
             </div>
           </div>
         </div>
@@ -198,7 +198,7 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
-import { formatCurrency } from '../models/mockData';
+import { formatCurrency, formatCurrencyWithoutSymbol } from '../models/mockData';
 import { showToast } from '../services/toastService';
 import { financeService } from '../services/financeService';
 import type { ChartOfAccount } from '../models/types';

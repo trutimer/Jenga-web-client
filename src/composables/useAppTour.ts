@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue';
 import router from '../router';
 import { api } from '../services/api';
+import { useDashboardLayout } from './useDashboardLayout';
 
 export interface TourStep {
   id: string;
@@ -189,25 +190,39 @@ export function useAppTour() {
     }
   };
 
-  const nextStep = () => {
-    if (currentStepIndex.value < activeSteps.value.length - 1) {
-      currentStepIndex.value++;
-      const step = activeSteps.value[currentStepIndex.value];
-      if (step) {
-        syncStepState(step);
-      }
-    } else {
-      finishTour();
+  const isStepAvailable = (step: TourStep): boolean => {
+    if (step.page !== 'dashboard') return true;
+    const { isWidgetVisible } = useDashboardLayout();
+    if (step.id === 'velocity-chart') {
+      return isWidgetVisible('velocity-chart');
     }
+    return true;
+  };
+
+  const nextStep = () => {
+    let nextIdx = currentStepIndex.value + 1;
+    while (nextIdx < activeSteps.value.length) {
+      const candidate = activeSteps.value[nextIdx];
+      if (candidate && isStepAvailable(candidate)) {
+        currentStepIndex.value = nextIdx;
+        syncStepState(candidate);
+        return;
+      }
+      nextIdx++;
+    }
+    finishTour();
   };
 
   const prevStep = () => {
-    if (currentStepIndex.value > 0) {
-      currentStepIndex.value--;
-      const step = activeSteps.value[currentStepIndex.value];
-      if (step) {
-        syncStepState(step);
+    let prevIdx = currentStepIndex.value - 1;
+    while (prevIdx >= 0) {
+      const candidate = activeSteps.value[prevIdx];
+      if (candidate && isStepAvailable(candidate)) {
+        currentStepIndex.value = prevIdx;
+        syncStepState(candidate);
+        return;
       }
+      prevIdx--;
     }
   };
 

@@ -1,5 +1,5 @@
 import type { Invoice, Customer, StoreSettings } from '../models/types';
-import { formatCurrency } from '../models/mockData';
+import { formatCurrency, resolveBranchContact } from '../models/mockData';
 
 export function escapeHtml(str: unknown): string {
   if (str === null || str === undefined) return '';
@@ -12,11 +12,14 @@ export function escapeHtml(str: unknown): string {
 }
 
 export function generateInvoicePdf(invoice: Invoice, customer?: Customer | null, settings?: StoreSettings | null) {
-  const storeName = escapeHtml(settings?.name || 'Jenga Store');
-  const storeTin = escapeHtml(settings?.tin || '100-200-300');
-  const storeAddress = escapeHtml(settings?.physicalAddress || 'Dar es Salaam, Tanzania');
-  const storePhone = escapeHtml(settings?.phone || '+255 700 000 000');
-  const storeEmail = escapeHtml(settings?.email || 'info@dukapro.tz');
+  const branchContact = resolveBranchContact(settings, invoice.branchId, invoice.branchName);
+  const resolvedStoreName = invoice.storeName || (settings?.name && settings.name !== 'Loading Branch...' ? settings.name : '') || localStorage.getItem('storeName') || 'Store';
+  const storeName = escapeHtml(resolvedStoreName);
+  const storeTin = escapeHtml(settings?.tin || 'N/A');
+  const storeAddress = escapeHtml(branchContact.location);
+  const storePhone = escapeHtml(branchContact.phone);
+  const storeEmail = escapeHtml(branchContact.email);
+  const contactParts = [storePhone ? `Phone: ${storePhone}` : '', storeEmail ? `Email: ${storeEmail}` : ''].filter(Boolean).join(' | ');
 
   const customerName = escapeHtml(customer?.displayName || customer?.companyName || `${customer?.firstName || ''} ${customer?.lastName || ''}`.trim() || invoice.customerName || 'Valued Customer');
   const customerCode = escapeHtml(customer?.code || invoice.customerCode || 'N/A');
@@ -269,9 +272,9 @@ export function generateInvoicePdf(invoice: Invoice, customer?: Customer | null,
         <div class="header">
           <div>
             <h1 class="brand-logo-text">${storeName}</h1>
-            <p class="brand-info"><strong>TIN:</strong> <span class="primary-highlight">${storeTin}</span></p>
-            <p class="brand-info">${storeAddress}</p>
-            <p class="brand-info">Phone: ${storePhone} | Email: ${storeEmail}</p>
+            ${storeTin !== 'N/A' ? `<p class="brand-info"><strong>TIN:</strong> <span class="primary-highlight">${storeTin}</span></p>` : ''}
+            ${storeAddress ? `<p class="brand-info">${storeAddress}</p>` : ''}
+            ${contactParts ? `<p class="brand-info">${contactParts}</p>` : ''}
           </div>
           <div class="invoice-title-box">
             <div class="invoice-badge">INVOICE</div>
@@ -324,13 +327,23 @@ export function generateInvoicePdf(invoice: Invoice, customer?: Customer | null,
                     ? `${item.discountPercent}%`
                     : (item.discountAmount && Number(item.discountAmount) > 0 ? `-${formatCurrency(item.discountAmount)}` : '-');
                   const lineSubtotalDisplay = (Number(item.subtotal) || 0) + (Number(item.proratedCartDiscount) || 0);
+                  const convFactor = Number(item.conversionFactor) > 1 ? Number(item.conversionFactor) : 1;
+                  const qtyNum = Number(item.quantity) || 0;
+                  const qtyDisplay = item.isWholesale
+                    ? (convFactor > 1
+                        ? `${qtyNum} packs<br><span style="font-size: 10px; color: #64748b; font-weight: 500;">(${(qtyNum * convFactor).toLocaleString('en-US')} pcs • ${convFactor}/pack)</span>`
+                        : `${qtyNum} packs`)
+                    : `${qtyNum} pcs`;
+                  const tierBadge = item.isWholesale
+                    ? `<span style="display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #fff5f2; color: #f4511e; font-size: 9px; font-weight: 800; text-transform: uppercase;">Wholesale</span>`
+                    : `<span style="display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 9px; font-weight: 700; text-transform: uppercase;">Retail</span>`;
                   return `
                   <tr>
                     <td>
-                      <strong style="font-size: 13px; color: #0f172a;">${escapeHtml(item.productName || 'Product')}</strong>
+                      <strong style="font-size: 13px; color: #0f172a;">${escapeHtml(item.productName || 'Product')}</strong>${tierBadge}
                       ${item.productBarcode ? `<br><span style="font-size: 10px; color: #64748b; font-family: ui-monospace, monospace;">Barcode: ${escapeHtml(item.productBarcode)}</span>` : ''}
                     </td>
-                    <td class="text-right font-mono font-bold">${item.quantity}</td>
+                    <td class="text-right font-mono font-bold">${qtyDisplay}</td>
                     <td class="text-right font-mono">${formatCurrency(item.unitPrice)}</td>
                     <td class="text-right font-mono" style="color: #d97706;">${discountDisplay}</td>
                     <td class="text-right font-mono font-bold" style="color: #0f172a;">${formatCurrency(lineSubtotalDisplay)}</td>
@@ -379,6 +392,12 @@ export function generateInvoicePdf(invoice: Invoice, customer?: Customer | null,
                 <span class="font-mono font-bold" style="color: #d97706;">-${formatCurrency(cartDiscountAmount)}</span>
               </div>
             ` : ''}
+            ${Number(invoice.extraExpenseAmount) > 0 ? `
+              <div class="summary-row">
+                <span>Extra Expense (Reimbursable)${invoice.extraExpenseNote ? ` — ${escapeHtml(invoice.extraExpenseNote)}` : ''}:</span>
+                <span class="font-mono font-bold" style="color: #b45309;">${formatCurrency(Number(invoice.extraExpenseAmount))}</span>
+              </div>
+            ` : ''}
             <div class="summary-row">
               <span>Total Paid:</span>
               <span class="font-mono font-bold" style="color: #059669;">${formatCurrency(invoice.paidAmount)}</span>
@@ -400,10 +419,10 @@ export function generateInvoicePdf(invoice: Invoice, customer?: Customer | null,
           </div>
         </div>
 
-        <!-- FOOTER WITH JENGA COPYRIGHT -->
+        <!-- FOOTER -->
         <div class="footer">
-          <div class="footer-copyright">&copy; 2026 Jenga. All rights reserved.</div>
-          <div class="footer-powered">Powered by Jenga POS</div>
+          <div class="footer-copyright">&copy; ${new Date().getFullYear()} ${storeName}. All rights reserved.</div>
+          <div class="footer-powered">${storeName}</div>
         </div>
       </div>
     </body>

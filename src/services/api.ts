@@ -501,7 +501,7 @@ export const api = {
       body,
       headers: {
         'Content-Type': contentType,
-        ...(options?.headers || {})
+        ...options?.headers
       }
     }),
   put: <T = any>(endpoint: string, body?: any, options?: ApiOptions) =>

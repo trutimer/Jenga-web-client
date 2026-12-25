@@ -75,7 +75,40 @@
       </div>
 
       <!-- Controls -->
-      <div data-tour="period-controls" class="flex items-center gap-2.5">
+      <div data-tour="period-controls" class="flex flex-wrap items-center gap-2">
+        <!-- Customize Dashboard Button (Admin / Manager) -->
+        <button
+          v-if="canCustomize"
+          type="button"
+          @click="isCustomizeDrawerOpen = true"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline-variant/70 bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-95 relative"
+          :title="$t('dashboardCustom.customizeTooltip')"
+        >
+          <SlidersHorizontal class="w-3.5 h-3.5 text-primary" />
+          <span class="hidden sm:inline">{{ $t('dashboardCustom.customizeBtn') }}</span>
+          <span
+            v-if="newMetricsCount > 0"
+            class="px-1.5 py-0.2 rounded-full bg-emerald-500/15 text-emerald-700 text-[9px] font-mono font-black"
+          >
+            +{{ newMetricsCount }}
+          </span>
+        </button>
+
+        <!-- Toggle Edit Layout Mode Button (Admin / Manager) -->
+        <button
+          v-if="canCustomize"
+          type="button"
+          @click="isEditMode = !isEditMode"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-95"
+          :class="isEditMode
+            ? 'bg-primary text-on-primary border-primary'
+            : 'border-outline-variant/70 bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface'"
+          :title="$t('dashboardCustom.arrangeScale')"
+        >
+          <LayoutGrid class="w-3.5 h-3.5" />
+          <span class="hidden md:inline">{{ isEditMode ? $t('dashboardCustom.doneEditing') : $t('dashboardCustom.editLayout') }}</span>
+        </button>
+
         <!-- Quick Tour Button for Admin / Manager -->
         <button 
           v-if="isStoreAdminOrManager"
@@ -112,147 +145,234 @@
       </div>
     </div>
 
-    <!-- ========================================== -->
-    <!-- TAB 1: SUMMARY (DASHBOARD OVERVIEW)        -->
-    <!-- ========================================== -->
-    <div v-if="activeMainTab === 'summary'" class="space-y-6">
-      <!-- ========================================== -->
-      <!-- TIER 2: 4 HERO KPI CARDS (FINANCIAL PULSE) -->
-      <!-- ========================================== -->
-    <div data-tour="hero-kpis" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-      <!-- KPI 1: Realized Gross Profit & Margin % (The Profitability Engine) -->
-      <div class="bg-surface-container-lowest rounded-xl p-3.5 sm:p-4 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-emerald-500 transition-all duration-300">
-        <div class="absolute -right-6 -top-6 w-16 h-16 bg-emerald-500/10 rounded-full blur-lg pointer-events-none group-hover:scale-125 transition-transform"></div>
-        <div class="flex justify-between items-center mb-1.5 relative z-10">
-          <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-            {{ $t('dashboard2.grossProfit') }}
-          </span>
-          <span 
-            class="px-2 py-0.5 rounded-full text-[9px] font-mono font-black uppercase tracking-wider shadow-xs"
-            :class="grossMarginPercent >= 20 ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20' : grossMarginPercent >= 10 ? 'bg-amber-500/10 text-amber-600 border border-amber-500/20' : 'bg-rose-500/10 text-rose-600 border border-rose-500/20'"
-          >
-            {{ $t('dashboard2.grossMarginBadge', { percent: Math.round(animatedGrossMargin) }) }}
-          </span>
-        </div>
-        <div class="relative z-10">
-          <div
-            class="text-base sm:text-lg lg:text-base xl:text-lg 2xl:text-xl font-black font-mono tracking-tight amount-kpi truncate"
-            :class="grossProfitAmount >= 0 ? 'text-emerald-600' : 'text-rose-600'"
-          >
-            {{ animatedGrossProfit }}
-          </div>
-          <div class="flex items-center text-[11px] text-on-surface-variant font-medium mt-1 gap-1">
-            <span class="font-mono text-[10px] text-outline truncate">
-              {{ $t('dashboard2.cogsCost', { amount: animatedCogs }) }}
-            </span>
-          </div>
-        </div>
+    <!-- Edit Layout Mode Helper Banner -->
+    <div
+      v-if="isEditMode && canCustomize"
+      class="bg-primary/10 border border-primary/30 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in"
+    >
+      <div class="flex items-center gap-2.5 text-xs text-on-surface">
+        <LayoutGrid class="w-4 h-4 text-primary shrink-0" />
+        <span>
+          <strong class="text-primary font-black">{{ $t('dashboardCustom.editModeActive') }}</strong>
+          — {{ $t('dashboardCustom.editModeHint') }}
+        </span>
       </div>
-
-      <!-- KPI 2: Sales Revenue & Store Traffic (Average Basket / Volume) -->
-      <div class="bg-surface-container-lowest rounded-xl p-3.5 sm:p-4 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-primary transition-all duration-300">
-        <div class="flex justify-between items-center mb-1.5">
-          <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
-            <ShoppingCart class="w-3.5 h-3.5 text-primary" />
-            {{ $t('dashboard2.salesTraffic') }}
-          </span>
-          <span class="px-2 py-0.5 rounded-full text-[9px] font-mono font-black uppercase tracking-wider shadow-xs bg-primary/10 text-primary border border-primary/20">
-            {{ $t('dashboard2.receiptsCountBadge', { count: Math.round(animatedTransactionsCount) }) }}
-          </span>
-        </div>
-        <div>
-          <div class="text-base sm:text-lg lg:text-base xl:text-lg 2xl:text-xl font-black font-mono text-on-surface tracking-tight amount-kpi truncate">
-            {{ animatedTotalSales }}
-          </div>
-          <div class="flex items-center justify-between text-[11px] text-on-surface-variant font-medium mt-1">
-            <span class="font-bold text-on-surface truncate">
-              {{ $t('dashboard2.avgBasketFooter', { amount: animatedAvgTicket }) }}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <!-- KPI 3: Net Cashflow Pulse -->
-      <div class="bg-surface-container-lowest rounded-xl p-3.5 sm:p-4 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-primary transition-all duration-300">
-        <div class="flex justify-between items-center mb-1.5 relative z-10">
-          <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full" :class="isSurplus ? 'bg-emerald-500' : 'bg-rose-500'"></span>
-            {{ $t('dashboard2.netCashflow') }}
-          </span>
-          <span 
-            class="px-2 py-0.5 rounded-full text-[9px] font-mono font-black uppercase tracking-wider shadow-xs"
-            :class="isSurplus ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-600 border border-rose-500/20'"
-          >
-            {{ isSurplus ? $t('dashboard2.cashSurplus') : $t('dashboard2.cashDeficit') }}
-          </span>
-        </div>
-        <div class="relative z-10">
-          <div 
-            class="text-base sm:text-lg lg:text-base xl:text-lg 2xl:text-xl font-black font-mono tracking-tight amount-kpi truncate"
-            :class="isSurplus ? 'text-emerald-600' : 'text-rose-600'"
-          >
-            {{ (netCashflowAmount < 0 ? '-' : '') + animatedNetCashflow }}
-          </div>
-          <div class="flex items-center text-[11px] text-on-surface-variant font-medium mt-1 gap-1">
-            <span class="font-mono text-[10px] text-outline truncate">
-              In: {{ animatedCashInflow }} • Out: {{ animatedCashOutflow }}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <!-- KPI 4: Cash in Drawer / On Hand -->
-      <div class="bg-surface-container-lowest rounded-xl p-3.5 sm:p-4 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-amber-500 transition-all duration-300">
-        <div class="flex justify-between items-center mb-1.5">
-          <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-on-surface-variant">{{ $t('dashboard2.cashOnHand') }}</span>
-          <span class="p-1.5 rounded-lg bg-amber-500/10 text-amber-600">
-            <Banknote class="w-4 h-4 stroke-[2.2px]" />
-          </span>
-        </div>
-        <div>
-          <div class="text-base sm:text-lg lg:text-base xl:text-lg 2xl:text-xl font-black font-mono text-on-surface tracking-tight amount-kpi truncate">
-            {{ animatedCashOnHand }}
-          </div>
-          <div class="flex items-center justify-between text-[11px] text-on-surface-variant font-medium mt-1 gap-1.5 flex-wrap">
-            <div class="flex items-center gap-1.5">
-              <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-              <span>{{ $t('dashboard2.activeRegistersCount', { count: Math.round(animatedActiveRegisters) }) }}</span>
-            </div>
-            <!-- Till Discrepancy Indicator / Audit Trigger -->
-            <button 
-              v-if="closedShiftsCount > 0 || tillDiscrepancy !== 0"
-              @click.stop="showTillAuditModal = true"
-              class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1"
-              :class="tillDiscrepancy < 0 
-                ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 border border-rose-500/20' 
-                : tillDiscrepancy > 0 
-                  ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 border border-amber-500/20' 
-                  : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 border border-emerald-500/20'"
-              :title="$t('dashboard2.inspectTillAudit')"
-            >
-              <AlertTriangle v-if="tillDiscrepancy !== 0" class="w-2.5 h-2.5 shrink-0" />
-              <CheckCircle2 v-else class="w-2.5 h-2.5 shrink-0 text-emerald-600" />
-              <span>
-                {{ tillDiscrepancy < 0 
-                  ? $t('dashboard2.tillShortageBadge', { amount: animatedTillDiscrepancy }) 
-                  : tillDiscrepancy > 0 
-                    ? $t('dashboard2.tillOverageBadge', { amount: animatedTillDiscrepancy }) 
-                    : $t('dashboard2.tillBalanced') }}
-              </span>
-            </button>
-            <span v-else class="text-[9px] font-mono text-outline">
-              {{ $t('dashboard2.tillBalanced') }}
-            </span>
-          </div>
-        </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          @click="isCustomizeDrawerOpen = true"
+          class="px-3 py-1.5 rounded-xl bg-surface border border-outline-variant text-xs font-bold text-on-surface hover:border-primary cursor-pointer transition-colors"
+        >
+          + {{ $t('dashboardCustom.addHideMetrics') }}
+        </button>
+        <button
+          type="button"
+          @click="resetLayout(activeMainTab)"
+          class="px-3 py-1.5 rounded-xl bg-surface border border-outline-variant text-xs font-bold text-on-surface-variant hover:text-rose-600 cursor-pointer transition-colors"
+        >
+          {{ $t('dashboardCustom.resetTab') }}
+        </button>
+        <button
+          type="button"
+          @click="isEditMode = false"
+          class="px-3.5 py-1.5 rounded-xl bg-primary text-on-primary text-xs font-black cursor-pointer shadow-xs"
+        >
+          {{ $t('dashboardCustom.doneEditing') }}
+        </button>
       </div>
     </div>
 
     <!-- ========================================== -->
-    <!-- TIER 3: FULL-WIDTH FINANCIAL VELOCITY CHART -->
+    <!-- TAB 1: SUMMARY (DASHBOARD OVERVIEW)        -->
     <!-- ========================================== -->
-    <div data-tour="velocity-chart" class="w-full bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6 flex flex-col justify-between">
+    <div v-if="activeMainTab === 'summary'" data-tour="hero-kpis" class="grid grid-cols-12 gap-4">
+      <DashboardWidgetWrapper
+        v-for="item in getTabWidgets('summary')"
+        :key="item.def.id"
+        :widget-id="item.def.id"
+        :label="$t(item.def.titleKey)"
+        :col-span="item.state.colSpan"
+        :min-col-span="item.def.minColSpan"
+        :max-col-span="item.def.maxColSpan"
+        :height="item.state.height"
+        :is-edit-mode="isEditMode"
+        :clickable="true"
+        @drilldown="handleWidgetDrilldown"
+        @hide="toggleWidgetVisibility"
+        @resize="resizeWidget"
+        @move="moveWidget"
+        @nudge="nudgeWidget"
+      >
+        <!-- KPI 1: Realized Gross Profit & Margin % -->
+        <div
+          v-if="item.def.id === 'gross-profit'"
+          class="bg-surface-container-lowest rounded-xl p-3.5 sm:p-4 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-emerald-500 transition-all duration-300"
+        >
+          <div class="absolute -right-6 -top-6 w-16 h-16 bg-emerald-500/10 rounded-full blur-lg pointer-events-none group-hover:scale-125 transition-transform"></div>
+          <div class="flex justify-between items-center mb-1.5 relative z-10">
+            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+              {{ $t('dashboard2.grossProfit') }}
+            </span>
+            <span 
+              class="px-2 py-0.5 rounded-full text-[9px] font-mono font-black uppercase tracking-wider shadow-xs"
+              :class="grossMarginPercent >= 20 ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20' : grossMarginPercent >= 10 ? 'bg-amber-500/10 text-amber-600 border border-amber-500/20' : 'bg-rose-500/10 text-rose-600 border border-rose-500/20'"
+            >
+              {{ $t('dashboard2.grossMarginBadge', { percent: Math.round(animatedGrossMargin) }) }}
+            </span>
+          </div>
+          <div class="relative z-10">
+            <div
+              class="text-base sm:text-lg lg:text-base xl:text-lg 2xl:text-xl font-black font-mono tracking-tight amount-kpi truncate"
+              :class="grossProfitAmount >= 0 ? 'text-emerald-600' : 'text-rose-600'"
+            >
+              {{ animatedGrossProfit }}
+            </div>
+            <div class="flex items-center text-[11px] text-on-surface-variant font-medium mt-1 gap-1">
+              <span class="font-mono text-[10px] text-outline truncate">
+                {{ $t('dashboard2.cogsCost', { amount: animatedCogs }) }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI 2: Sales Revenue & Store Traffic -->
+        <div
+          v-else-if="item.def.id === 'sales-traffic'"
+          class="bg-surface-container-lowest rounded-xl p-3.5 sm:p-4 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-primary transition-all duration-300"
+        >
+          <div class="flex justify-between items-center mb-1.5">
+            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+              <ShoppingCart class="w-3.5 h-3.5 text-primary" />
+              {{ $t('dashboard2.salesTraffic') }}
+            </span>
+            <span class="px-2 py-0.5 rounded-full text-[9px] font-mono font-black uppercase tracking-wider shadow-xs bg-primary/10 text-primary border border-primary/20">
+              {{ $t('dashboard2.receiptsCountBadge', { count: Math.round(animatedTransactionsCount) }) }}
+            </span>
+          </div>
+          <div>
+            <div class="text-base sm:text-lg lg:text-base xl:text-lg 2xl:text-xl font-black font-mono text-on-surface tracking-tight amount-kpi truncate">
+              {{ animatedTotalSales }}
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-on-surface-variant font-medium mt-1">
+              <span class="font-bold text-on-surface truncate">
+                {{ $t('dashboard2.avgBasketFooter', { amount: animatedAvgTicket }) }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI 3: Net Cashflow Pulse -->
+        <div
+          v-else-if="item.def.id === 'net-cashflow'"
+          class="bg-surface-container-lowest rounded-xl p-3.5 sm:p-4 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-primary transition-all duration-300"
+        >
+          <div class="flex justify-between items-center mb-1.5 relative z-10">
+            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full" :class="isSurplus ? 'bg-emerald-500' : 'bg-rose-500'"></span>
+              {{ $t('dashboard2.netCashflow') }}
+            </span>
+            <span 
+              class="px-2 py-0.5 rounded-full text-[9px] font-mono font-black uppercase tracking-wider shadow-xs"
+              :class="isSurplus ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-600 border border-rose-500/20'"
+            >
+              {{ isSurplus ? $t('dashboard2.cashSurplus') : $t('dashboard2.cashDeficit') }}
+            </span>
+          </div>
+          <div class="relative z-10">
+            <div 
+              class="text-base sm:text-lg lg:text-base xl:text-lg 2xl:text-xl font-black font-mono tracking-tight amount-kpi truncate"
+              :class="isSurplus ? 'text-emerald-600' : 'text-rose-600'"
+            >
+              {{ (netCashflowAmount < 0 ? '-' : '') + animatedNetCashflow }}
+            </div>
+            <div class="flex items-center text-[11px] text-on-surface-variant font-medium mt-1 gap-1">
+              <span class="font-mono text-[10px] text-outline truncate">
+                In: {{ animatedCashInflow }} • Out: {{ animatedCashOutflow }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI 4: Cash in Drawer / On Hand -->
+        <div
+          v-else-if="item.def.id === 'cash-on-hand'"
+          class="bg-surface-container-lowest rounded-xl p-3.5 sm:p-4 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-amber-500 transition-all duration-300"
+        >
+          <div class="flex justify-between items-center mb-1.5">
+            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-on-surface-variant">{{ $t('dashboard2.cashOnHand') }}</span>
+            <span class="p-1.5 rounded-lg bg-amber-500/10 text-amber-600">
+              <Banknote class="w-4 h-4 stroke-[2.2px]" />
+            </span>
+          </div>
+          <div>
+            <div class="text-base sm:text-lg lg:text-base xl:text-lg 2xl:text-xl font-black font-mono text-on-surface tracking-tight amount-kpi truncate">
+              {{ animatedCashOnHand }}
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-on-surface-variant font-medium mt-1 gap-1.5 flex-wrap">
+              <div class="flex items-center gap-1.5">
+                <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                <span>{{ $t('dashboard2.activeRegistersCount', { count: Math.round(animatedActiveRegisters) }) }}</span>
+              </div>
+              <button 
+                v-if="closedShiftsCount > 0 || tillDiscrepancy !== 0"
+                @click.stop="showTillAuditModal = true"
+                class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1"
+                :class="tillDiscrepancy < 0 
+                  ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 border border-rose-500/20' 
+                  : tillDiscrepancy > 0 
+                    ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 border border-amber-500/20' 
+                    : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 border border-emerald-500/20'"
+                :title="$t('dashboard2.inspectTillAudit')"
+              >
+                <AlertTriangle v-if="tillDiscrepancy !== 0" class="w-2.5 h-2.5 shrink-0" />
+                <CheckCircle2 v-else class="w-2.5 h-2.5 shrink-0 text-emerald-600" />
+                <span>
+                  {{ tillDiscrepancy < 0 
+                    ? $t('dashboard2.tillShortageBadge', { amount: animatedTillDiscrepancy }) 
+                    : tillDiscrepancy > 0 
+                      ? $t('dashboard2.tillOverageBadge', { amount: animatedTillDiscrepancy }) 
+                      : $t('dashboard2.tillBalanced') }}
+                </span>
+              </button>
+              <span v-else class="text-[9px] font-mono text-outline">
+                {{ $t('dashboard2.tillBalanced') }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- NEW KPI: Est. Net Operating Profit -->
+        <NetOperatingProfitCard
+          v-else-if="item.def.id === 'net-operating-profit'"
+          :gross-profit="grossProfitAmount"
+          :pay-out="payOutAmount"
+          :total-sales="totalPeriodSales"
+          :currency="currency"
+        />
+
+        <!-- NEW KPI: Pending Approvals Queue -->
+        <PendingApprovalsCard
+          v-else-if="item.def.id === 'pending-approvals'"
+          :maker-checker-count="makerCheckerPendingCount"
+          :reversal-count="pendingReversalTotalCount"
+          :held-po-count="heldCashPoTotalCount"
+        />
+
+        <!-- NEW KPI: Credit-to-Cash Ratio -->
+        <CreditRatioCard
+          v-else-if="item.def.id === 'credit-ratio'"
+          :credit-amount="Number(paymentBreakdown.credit?.amount) || 0"
+          :settled-amount="(Number(paymentBreakdown.cash?.amount) || 0) + (Number(paymentBreakdown.mobile?.amount) || 0) + (Number(paymentBreakdown.card?.amount) || 0) + (Number(paymentBreakdown.bank?.amount) || 0)"
+          :currency="currency"
+        />
+
+        <!-- TIER 3: FULL-WIDTH FINANCIAL VELOCITY CHART -->
+        <div
+          v-else-if="item.def.id === 'velocity-chart'"
+          data-tour="velocity-chart"
+          class="w-full bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6 flex flex-col justify-between hover:border-primary/40 transition-colors"
+        >
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
           <div class="flex items-center gap-2.5">
             <!-- <h3 class="text-base sm:text-lg font-black text-on-surface tracking-tight">{{ $t('dashboard2.financialVelocity') }}</h3> -->
@@ -522,21 +642,25 @@
               <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
               Profit: {{ animatedGrossProfit }} ({{ Math.round(animatedGrossMargin) }}%)
             </span>
-            <span class="flex items-center gap-1.5 font-bold text-rose-600">
+            <button
+              type="button"
+              @click.stop="router.push({ path: '/reports', query: { category: 'expenses' } })"
+              class="flex items-center gap-1.5 font-bold text-rose-600 hover:underline cursor-pointer"
+              :title="$t('reports.expenseOperations')"
+            >
               <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
               Expenses: {{ animatedPayOut }}
-            </span>
+            </button>
           </div>
           <span class="text-on-surface-variant font-semibold">{{ $t('dashboard.verifiedLedger') }}</span>
         </div>
       </div>
 
-      <!-- ========================================== -->
-      <!-- TIER 4: PAYMENT CHANNELS & PETTY CASH RADAR -->
-      <!-- ========================================== -->
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <!-- Payment Channels Breakdown -->
-        <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6 flex flex-col justify-between">
+      <!-- TIER 4: PAYMENT CHANNELS -->
+        <div
+          v-else-if="item.def.id === 'payment-channels'"
+          class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6 flex flex-col justify-between hover:border-primary/40 transition-colors"
+        >
           <div>
             <div class="flex items-center justify-between pb-3 border-b border-outline-variant/40 mb-4">
               <div>
@@ -623,7 +747,10 @@
         </div>
 
         <!-- Mini Petty Cash Movement Radar -->
-        <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6 flex flex-col justify-between">
+        <div
+          v-else-if="item.def.id === 'petty-cash-radar'"
+          class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6 flex flex-col justify-between hover:border-primary/40 transition-colors"
+        >
           <div>
             <div class="flex items-center justify-between pb-3 border-b border-outline-variant/40 mb-4">
               <div>
@@ -631,7 +758,7 @@
                 <p class="text-xs text-on-surface-variant">Store till adjustments and cash drawer movements</p>
               </div>
               <button 
-                @click="openCashMovementModal"
+                @click.stop="openCashMovementModal"
                 class="text-xs font-bold font-mono text-primary hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>+ Move Cash</span>
@@ -643,7 +770,11 @@
                 <span class="text-[10px] text-emerald-800 font-bold block uppercase tracking-wider">{{ $t('dashboard2.payIn') }}</span>
                 <span class="text-xs sm:text-sm font-black text-emerald-600 mt-1 block amount-sub truncate">+{{ animatedPayIn }}</span>
               </div>
-              <div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20">
+              <div
+                @click.stop="router.push({ path: '/reports', query: { category: 'expenses' } })"
+                class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 hover:border-rose-500/50 cursor-pointer transition-colors"
+                :title="$t('reports.expenseOperations')"
+              >
                 <span class="text-[10px] text-rose-800 font-bold block uppercase tracking-wider">{{ $t('dashboard2.payOut') }}</span>
                 <span class="text-xs sm:text-sm font-black text-rose-600 mt-1 block amount-sub truncate">-{{ animatedPayOut }}</span>
               </div>
@@ -661,18 +792,42 @@
             </span>
           </div>
         </div>
-      </div>
 
+        <!-- NEW: Active Registers Live Pulse -->
+        <ActiveRegistersCard
+          v-else-if="item.def.id === 'active-registers'"
+          :registers="cashflowData?.activeRegisters || []"
+          :currency="currency"
+        />
+      </DashboardWidgetWrapper>
     </div>
 
     <!-- ========================================== -->
     <!-- TAB 2: COLLECTION COMMAND CENTER           -->
     <!-- ========================================== -->
-    <div v-else-if="activeMainTab === 'collection'" class="space-y-6">
-      <!-- HERO CARDS: COLLECTION RATE, MONEY TO COLLECT, MONEY OWED -->
-      <div data-tour="collection-cards" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div v-else-if="activeMainTab === 'collection'" data-tour="collection-cards" class="grid grid-cols-12 gap-4">
+      <DashboardWidgetWrapper
+        v-for="item in getTabWidgets('collection')"
+        :key="item.def.id"
+        :widget-id="item.def.id"
+        :label="$t(item.def.titleKey)"
+        :col-span="item.state.colSpan"
+        :min-col-span="item.def.minColSpan"
+        :max-col-span="item.def.maxColSpan"
+        :height="item.state.height"
+        :is-edit-mode="isEditMode"
+        :clickable="true"
+        @drilldown="handleWidgetDrilldown"
+        @hide="toggleWidgetVisibility"
+        @resize="resizeWidget"
+        @move="moveWidget"
+        @nudge="nudgeWidget"
+      >
         <!-- Card 1: Collection Rate -->
-        <div class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-primary transition-all">
+        <div
+          v-if="item.def.id === 'collection-rate'"
+          class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-primary transition-all"
+        >
           <div class="flex justify-between items-center mb-3">
             <span class="text-xs font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
               <Percent class="w-4 h-4 text-primary" />
@@ -711,7 +866,10 @@
         </div>
 
         <!-- Card 2: Money you need to collect (Accounts Receivable / Debtors) -->
-        <div class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-primary transition-all">
+        <div
+          v-else-if="item.def.id === 'money-to-collect'"
+          class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-primary transition-all"
+        >
           <div>
             <div class="flex justify-between items-center mb-2">
               <span class="text-xs font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
@@ -719,7 +877,7 @@
                 {{ $t('dashboard2.moneyToCollect') }}
               </span>
               <button 
-                @click="openCollectPaymentModal" 
+                @click.stop="openCollectPaymentModal" 
                 class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-mono font-black shadow-xs cursor-pointer transition-colors"
               >
                 + {{ $t('dashboard2.collect') }}
@@ -748,7 +906,10 @@
         </div>
 
         <!-- Card 3: Money store owner owes (Accounts Payable / Suppliers) -->
-        <div class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-purple-500 transition-all">
+        <div
+          v-else-if="item.def.id === 'money-owed'"
+          class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-purple-500 transition-all"
+        >
           <div>
             <div class="flex justify-between items-center mb-2">
               <span class="text-xs font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
@@ -756,7 +917,7 @@
                 {{ $t('dashboard2.moneyOwedSuppliers') }}
               </span>
               <button 
-                @click="openPaySupplierModal()"
+                @click.stop="openPaySupplierModal()"
                 class="px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-[10px] font-mono font-bold border border-outline-variant/60 shadow-xs cursor-pointer transition-colors"
               >
                 {{ $t('dashboard2.balanceDue') }}
@@ -783,14 +944,22 @@
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- SPOTLIGHT: CLICKABLE HIGH RISK MONEY BANNER (WHEN RISK DEBTORS EXIST) -->
-      <div 
-        v-if="hasRiskMoney"
-        @click="showRiskDebtorsModal = true"
-        class="bg-gradient-to-r from-rose-500/15 via-rose-500/10 to-amber-500/10 rounded-2xl p-5 border border-rose-500/30 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 cursor-pointer hover:border-rose-500/60 hover:shadow-md transition-all group"
-      >
+        <!-- NEW: Net Trade Gap (Working Capital) -->
+        <NetTradeGapCard
+          v-else-if="item.def.id === 'net-trade-gap'"
+          :net-trade-gap="tradeGapAmount"
+          :receivables="debtorsTotal"
+          :payables="creditorsTotal"
+          :currency="currency"
+        />
+
+        <!-- SPOTLIGHT: HIGH RISK MONEY / HEALTHY PORTFOLIO -->
+        <template v-else-if="item.def.id === 'risk-banner'">
+          <div 
+            v-if="hasRiskMoney"
+            class="bg-gradient-to-r from-rose-500/15 via-rose-500/10 to-amber-500/10 rounded-2xl p-5 border border-rose-500/30 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 cursor-pointer hover:border-rose-500/60 hover:shadow-md transition-all group"
+          >
         <div class="flex items-center gap-4">
           <div class="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-500/30 flex items-center justify-center text-rose-600 shrink-0 group-hover:scale-105 transition-transform">
             <AlertOctagon class="w-6 h-6 animate-pulse" />
@@ -850,15 +1019,19 @@
             <span class="text-xs font-mono font-bold text-emerald-800 block uppercase">Total at Risk</span>
             <span class="text-base sm:text-lg lg:text-base xl:text-lg 2xl:text-xl font-mono font-black text-emerald-600 amount-kpi truncate">{{ formatCurrency(0, currency) }}</span>
           </div>
-          <div class="px-3 py-2 rounded-xl bg-emerald-600/15 text-emerald-700 text-xs font-black font-mono flex items-center gap-1.5 shrink-0">
-            <CheckCircle2 class="w-4 h-4" />
-            <span>All Clear</span>
+            <div class="px-3 py-2 rounded-xl bg-emerald-600/15 text-emerald-700 text-xs font-black font-mono flex items-center gap-1.5 shrink-0">
+              <CheckCircle2 class="w-4 h-4" />
+              <span>All Clear</span>
+            </div>
           </div>
         </div>
-      </div>
+        </template>
 
-      <!-- DEBT AGING SCHEDULE (CURRENT, WEEKS, MONTHS, 60+ DAYS) -->
-      <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6">
+        <!-- DEBT AGING SCHEDULE (CURRENT, WEEKS, MONTHS, 60+ DAYS) -->
+        <div
+          v-else-if="item.def.id === 'debt-aging'"
+          class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6 hover:border-primary/40 transition-colors"
+        >
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-outline-variant/40 mb-5">
           <div>
             <h3 class="text-base font-black text-on-surface tracking-tight">{{ $t('dashboard2.debtAging') }}</h3>
@@ -927,7 +1100,7 @@
 
           <!-- Bucket 4: 60+ Days (Severe Risk) -->
           <div 
-            @click="showRiskDebtorsModal = true"
+            @click.stop="showRiskDebtorsModal = true"
             class="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-col justify-between cursor-pointer hover:border-rose-500/60 transition-colors group"
           >
             <div class="flex items-center justify-between mb-2">
@@ -948,10 +1121,11 @@
         </div>
       </div>
 
-      <!-- BOTTOM ROW OF COLLECTION TAB: TOP DEBTORS & TOP CREDITORS SIDE-BY-SIDE -->
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Debtors Spotlight (Fast Collect) -->
-        <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6 flex flex-col justify-between">
+        <div
+          v-else-if="item.def.id === 'debtors-spotlight'"
+          class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6 flex flex-col justify-between hover:border-primary/40 transition-colors"
+        >
           <div>
             <div class="flex items-center justify-between pb-3 border-b border-outline-variant/40 mb-4">
               <div>
@@ -959,7 +1133,7 @@
                 <p class="text-xs text-on-surface-variant">{{ $t('dashboard2.topDebtorsDesc') }}</p>
               </div>
               <button 
-                @click="router.push('/customers')"
+                @click.stop="router.push('/customers')"
                 class="text-xs font-bold font-mono text-primary hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>{{ $t('dashboard2.viewAllCustomers') }}</span>
@@ -993,7 +1167,7 @@
                   <div class="text-right shrink-0">
                     <span class="text-xs font-mono font-black text-rose-600 block">{{ formatCurrency(deb.outstandingBalance, currency) }}</span>
                     <button 
-                      @click="openCollectForCustomer(deb)"
+                      @click.stop="openCollectForCustomer(deb)"
                       class="mt-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold font-mono shadow-xs cursor-pointer transition-colors"
                     >
                       {{ $t('dashboard2.collect') }}
@@ -1012,7 +1186,10 @@
         </div>
 
         <!-- Creditors Spotlight (Payables) -->
-        <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6 flex flex-col justify-between">
+        <div
+          v-else-if="item.def.id === 'creditors-spotlight'"
+          class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6 flex flex-col justify-between hover:border-purple-500/40 transition-colors"
+        >
           <div>
             <div class="flex items-center justify-between pb-3 border-b border-outline-variant/40 mb-4">
               <div>
@@ -1020,7 +1197,7 @@
                 <p class="text-xs text-on-surface-variant">{{ $t('dashboard2.topCreditorsDesc') }}</p>
               </div>
               <button 
-                @click="router.push('/suppliers')"
+                @click.stop="router.push('/suppliers')"
                 class="text-xs font-bold font-mono text-primary hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>{{ $t('dashboard2.viewAllSuppliers') }}</span>
@@ -1048,7 +1225,7 @@
                   <div class="text-right shrink-0">
                     <span class="text-xs font-mono font-black text-purple-700 block">{{ formatCurrency(cred.balance, currency) }}</span>
                     <button 
-                      @click="openPaySupplierModal(cred)"
+                      @click.stop="openPaySupplierModal(cred)"
                       class="mt-1 px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-[10px] font-bold font-mono border border-outline-variant/60 shadow-xs cursor-pointer transition-colors"
                     >
                       {{ $t('dashboard2.balanceDue') }}
@@ -1065,17 +1242,35 @@
             </div>
           </div>
         </div>
-      </div>
+      </DashboardWidgetWrapper>
     </div>
 
     <!-- ========================================== -->
     <!-- TAB 3: STOCK & INVENTORY COMMAND CENTER   -->
     <!-- ========================================== -->
-    <div v-else-if="activeMainTab === 'stock'" class="space-y-6">
-      <!-- CAPITAL INVENTORY VALUATION HERO CARDS -->
-      <div data-tour="stock-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div v-else-if="activeMainTab === 'stock'" data-tour="stock-cards" class="grid grid-cols-12 gap-4">
+      <DashboardWidgetWrapper
+        v-for="item in getTabWidgets('stock')"
+        :key="item.def.id"
+        :widget-id="item.def.id"
+        :label="$t(item.def.titleKey)"
+        :col-span="item.state.colSpan"
+        :min-col-span="item.def.minColSpan"
+        :max-col-span="item.def.maxColSpan"
+        :height="item.state.height"
+        :is-edit-mode="isEditMode"
+        :clickable="true"
+        @drilldown="handleWidgetDrilldown"
+        @hide="toggleWidgetVisibility"
+        @resize="resizeWidget"
+        @move="moveWidget"
+        @nudge="nudgeWidget"
+      >
         <!-- Capital at Cost -->
-        <div class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-primary transition-all">
+        <div
+          v-if="item.def.id === 'capital-inventory'"
+          class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-primary transition-all"
+        >
           <div class="flex justify-between items-center mb-2">
             <span class="text-xs font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
               <Banknote class="w-4 h-4 text-primary" />
@@ -1092,7 +1287,10 @@
         </div>
 
         <!-- Potential Sales Revenue -->
-        <div class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-emerald-500 transition-all">
+        <div
+          v-else-if="item.def.id === 'potential-revenue'"
+          class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-emerald-500 transition-all"
+        >
           <div class="flex justify-between items-center mb-2">
             <span class="text-xs font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
               <TrendingUp class="w-4 h-4 text-emerald-600" />
@@ -1109,7 +1307,10 @@
         </div>
 
         <!-- Unrealized Margin -->
-        <div class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-purple-500 transition-all">
+        <div
+          v-else-if="item.def.id === 'unrealized-profit'"
+          class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-purple-500 transition-all"
+        >
           <div class="flex justify-between items-center mb-2">
             <span class="text-xs font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
               <Sparkles class="w-4 h-4 text-purple-600" />
@@ -1128,7 +1329,10 @@
         </div>
 
         <!-- Stock Runway (Days Sales of Inventory / DSI) -->
-        <div class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-blue-500 transition-all">
+        <div
+          v-else-if="item.def.id === 'stock-runway'"
+          class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/60 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:border-blue-500 transition-all"
+        >
           <div class="flex justify-between items-center mb-2">
             <span class="text-xs font-mono font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
               <Hourglass class="w-4 h-4 text-blue-600" />
@@ -1158,10 +1362,9 @@
             </p>
           </div>
         </div>
-      </div>
 
       <!-- VELOCITY SPECTRUM: FAST MOVING, SLOW MOVING, DEAD STOCK -->
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4" :class="{ 'lg:grid-cols-4': newArrivalsStock.count > 0 }">
+      <div v-else-if="item.def.id === 'velocity-spectrum'" class="grid grid-cols-1 md:grid-cols-3 gap-4" :class="{ 'lg:grid-cols-4': newArrivalsStock.count > 0 }">
         <!-- Fast Moving -->
         <div class="bg-surface-container-lowest rounded-2xl p-5 border border-emerald-500/30 shadow-sm flex flex-col justify-between">
           <div>
@@ -1261,7 +1464,7 @@
         <!-- Dead Stock Card (When == 0: Clean / Healthy State) -->
         <div 
           v-else
-          @click="showDeadStockModal = true"
+          @click.stop="showDeadStockModal = true"
           class="bg-surface-container-lowest rounded-2xl p-5 border border-emerald-500/30 shadow-sm flex flex-col justify-between cursor-pointer hover:border-emerald-500/50 transition-all"
         >
           <div>
@@ -1286,10 +1489,10 @@
         </div>
       </div>
 
-      <!-- SPOTLIGHT: DEAD STOCK PROMINENT BANNER (WHEN DEAD STOCK > 0) -->
+      <!-- SPOTLIGHT: DEAD STOCK PROMINENT BANNER / HEALTHY INVENTORY BANNER -->
+      <template v-else-if="item.def.id === 'dead-stock-banner'">
       <div 
         v-if="deadStock.count > 0"
-        @click="showDeadStockModal = true"
         class="bg-gradient-to-r from-rose-500/15 via-rose-500/10 to-amber-500/10 rounded-2xl p-5 border border-rose-500/30 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 cursor-pointer hover:border-rose-500/60 hover:shadow-md transition-all group"
       >
         <div class="flex items-center gap-4">
@@ -1327,7 +1530,6 @@
       <!-- SPOTLIGHT: HEALTHY INVENTORY BANNER (WHEN ZERO DEAD STOCK) -->
       <div 
         v-else
-        @click="router.push('/inventory')"
         class="bg-gradient-to-r from-emerald-500/15 via-teal-500/10 to-surface-container-low rounded-2xl p-5 border border-emerald-500/30 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 cursor-pointer hover:border-emerald-500/60 hover:shadow-md transition-all group"
       >
         <div class="flex items-center gap-4">
@@ -1361,9 +1563,10 @@
           </button>
         </div>
       </div>
+      </template>
 
       <!-- SMART INVENTORY ADVISORY & RECOMMENDATIONS -->
-      <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6">
+      <div v-else-if="item.def.id === 'inventory-advisory'" class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 sm:p-6">
         <div class="flex items-center justify-between pb-3 border-b border-outline-variant/40 mb-4">
           <div class="flex items-center gap-2">
             <Sparkles class="w-4 h-4 text-primary" />
@@ -1402,7 +1605,7 @@
             </div>
 
             <button 
-              @click="handleAdvisoryAction(rec)"
+              @click.stop="handleAdvisoryAction(rec)"
               class="mt-4 w-full py-2 rounded-lg font-mono font-bold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
               :class="rec.type === 'DISCOUNT_DORMANT' 
                 ? 'bg-rose-600 hover:bg-rose-700 text-white' 
@@ -1419,17 +1622,18 @@
         </div>
       </div>
 
-      <!-- TIER 5 PRODUCT SAFEGUARD LINKAGE -->
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <!-- Top Selling Products in Stock Tab -->
-        <div class="lg:col-span-2 bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm overflow-hidden flex flex-col">
+        <div
+          v-else-if="item.def.id === 'top-selling-products'"
+          class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm overflow-hidden flex flex-col hover:border-primary/40 transition-colors"
+        >
           <div class="p-4 border-b border-outline-variant/40 flex justify-between items-center bg-surface-container-low/60">
             <div class="flex items-center gap-2">
               <ShoppingBag class="w-4 h-4 text-primary" />
               <h3 class="text-sm font-black text-on-surface">{{ $t('dashboard2.topSellingProducts') }}</h3>
             </div>
             <button 
-              @click="router.push('/top-selling-products')"
+              @click.stop="router.push('/top-selling-products')"
               class="text-primary text-xs font-bold hover:underline cursor-pointer flex items-center gap-1 font-mono"
             >
               <span>{{ $t('dashboard2.viewCatalog') }}</span>
@@ -1467,7 +1671,10 @@
         </div>
 
         <!-- Stock Safeguard -->
-        <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 flex flex-col justify-between">
+        <div
+          v-else-if="item.def.id === 'stock-safeguard'"
+          class="bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-sm p-5 flex flex-col justify-between hover:border-amber-500/40 transition-colors"
+        >
           <h3 class="text-sm font-black text-on-surface mb-3 flex items-center gap-1.5">
             <ShieldAlert class="w-4 h-4 text-amber-600" />
             {{ $t('dashboard2.stockSafeguard') }}
@@ -1475,7 +1682,7 @@
 
           <div class="space-y-2.5">
             <button 
-              @click="router.push({ path: '/inventory', query: { status: 'Low Stock' } })"
+              @click.stop="router.push({ path: '/inventory', query: { status: 'Low Stock' } })"
               class="w-full p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 hover:border-amber-500/40 flex items-center justify-between text-left transition-all cursor-pointer group"
             >
               <div class="flex items-center gap-2.5">
@@ -1486,7 +1693,7 @@
             </button>
 
             <button 
-              @click="router.push({ path: '/inventory', query: { status: 'Out of Stock' } })"
+              @click.stop="router.push({ path: '/inventory', query: { status: 'Out of Stock' } })"
               class="w-full p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 hover:border-rose-500/40 flex items-center justify-between text-left transition-all cursor-pointer group"
             >
               <div class="flex items-center gap-2.5">
@@ -1497,7 +1704,7 @@
             </button>
 
             <button 
-              @click="router.push({ path: '/inventory', query: { status: 'Soon to expire' } })"
+              @click.stop="router.push({ path: '/inventory', query: { status: 'Soon to expire' } })"
               class="w-full p-3 rounded-xl bg-purple-500/10 border border-purple-500/20 hover:border-purple-500/40 flex items-center justify-between text-left transition-all cursor-pointer group"
             >
               <div class="flex items-center gap-2.5">
@@ -1509,13 +1716,13 @@
           </div>
 
           <button 
-            @click="router.push('/inventory')"
+            @click.stop="router.push('/inventory')"
             class="mt-3 w-full py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-bold text-xs font-mono border border-outline-variant/60 transition-colors text-center cursor-pointer"
           >
             {{ $t('dashboard.receiveStock') }}
           </button>
         </div>
-      </div>
+      </DashboardWidgetWrapper>
     </div>
 
     <!-- ========================================== -->
@@ -2503,6 +2710,13 @@
       :store-branch-id="currentBranchId"
       @close="showJengaAiDrawer = false" 
     />
+
+    <!-- Dynamic Dashboard Customize Drawer -->
+    <DashboardCustomizeDrawer
+      :is-open="isCustomizeDrawerOpen"
+      :active-tab="activeMainTab"
+      @close="isCustomizeDrawerOpen = false"
+    />
   </div>
 </template>
 
@@ -2510,10 +2724,18 @@
 import { ref, computed, onMounted, watch, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useAppTour, registerTabChangeHandler, unregisterTabChangeHandler } from '../composables/useAppTour';
+import { useDashboardLayout } from '../composables/useDashboardLayout';
 import { websocketService } from '../services/websocketService';
 import { isElectron } from '../services/offlineSalesService';
 import { useAnimatedNumber, useAnimatedCurrency } from '../utils/useAnimatedNumber';
 import MoneyInput from '../components/common/MoneyInput.vue';
+import DashboardWidgetWrapper from '../components/dashboard/DashboardWidgetWrapper.vue';
+import DashboardCustomizeDrawer from '../components/dashboard/DashboardCustomizeDrawer.vue';
+import NetOperatingProfitCard from '../components/dashboard/widgets/NetOperatingProfitCard.vue';
+import ActiveRegistersCard from '../components/dashboard/widgets/ActiveRegistersCard.vue';
+import PendingApprovalsCard from '../components/dashboard/widgets/PendingApprovalsCard.vue';
+import CreditRatioCard from '../components/dashboard/widgets/CreditRatioCard.vue';
+import NetTradeGapCard from '../components/dashboard/widgets/NetTradeGapCard.vue';
 import {
   Activity,
   Banknote,
@@ -2532,6 +2754,8 @@ import {
   CheckCircle2,
   X,
   LayoutDashboard,
+  LayoutGrid,
+  SlidersHorizontal,
   HandCoins,
   Boxes,
   Sparkles,
@@ -2545,6 +2769,7 @@ import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { formatCurrency } from '../models/mockData';
 import { financeService } from '../services/financeService';
 import { customerService } from '../services/customerService';
+import { makerCheckerService } from '../services/makerCheckerService';
 import { showToast } from '../services/toastService';
 import { t, currentLocale } from '../i18n';
 import Modal from '../components/common/Modal.vue';
@@ -2566,6 +2791,110 @@ const vm = useAppViewModel();
 const router = useRouter();
 const route = useRoute();
 const { isStoreAdminOrManager, startTour, checkAndAutoStart } = useAppTour();
+const {
+  isEditMode,
+  isCustomizeDrawerOpen,
+  canCustomize,
+  newMetricsCount,
+  loadLayout,
+  getTabWidgets,
+  toggleWidgetVisibility,
+  resizeWidget,
+  moveWidget,
+  nudgeWidget,
+  resetLayout,
+} = useDashboardLayout();
+
+const makerCheckerPendingCount = ref(0);
+const pendingReversalTotalCount = computed(() =>
+  (closedShiftsList.value || []).reduce((acc, s) => acc + (Number(s.pendingReversalCount) || 0), 0)
+);
+const heldCashPoTotalCount = computed(() =>
+  (closedShiftsList.value || []).reduce((acc, s) => acc + (Number(s.heldCashPoCount) || 0), 0)
+);
+
+const fetchPendingApprovals = async () => {
+  if (!canCustomize.value) return;
+  try {
+    const res = await makerCheckerService.getPendingRequests();
+    makerCheckerPendingCount.value = Array.isArray(res) ? res.length : 0;
+  } catch {
+    makerCheckerPendingCount.value = 0;
+  }
+};
+
+const handleWidgetDrilldown = (widgetId: string) => {
+  switch (widgetId) {
+    case 'gross-profit':
+    case 'sales-traffic':
+    case 'velocity-chart':
+    case 'payment-channels':
+      router.push('/reports');
+      break;
+    case 'net-cashflow':
+    case 'net-operating-profit':
+    case 'net-trade-gap':
+      router.push('/finance');
+      break;
+    case 'cash-on-hand':
+      if (closedShiftsCount.value > 0 || tillDiscrepancy.value !== 0) {
+        showTillAuditModal.value = true;
+      } else {
+        router.push('/cashier-shifts');
+      }
+      break;
+    case 'active-registers':
+      router.push('/cashier-shifts');
+      break;
+    case 'pending-approvals':
+      router.push('/pending-approvals');
+      break;
+    case 'credit-ratio':
+      activeMainTab.value = 'collection';
+      break;
+    case 'petty-cash-radar':
+      router.push('/cash-movements');
+      break;
+    case 'collection-rate':
+    case 'money-to-collect':
+    case 'debt-aging':
+    case 'debtors-spotlight':
+      router.push('/customers');
+      break;
+    case 'money-owed':
+    case 'creditors-spotlight':
+      router.push('/suppliers');
+      break;
+    case 'risk-banner':
+      if (hasRiskMoney.value) {
+        showRiskDebtorsModal.value = true;
+      } else {
+        router.push('/customers');
+      }
+      break;
+    case 'capital-inventory':
+    case 'potential-revenue':
+    case 'unrealized-profit':
+    case 'velocity-spectrum':
+    case 'inventory-advisory':
+    case 'stock-safeguard':
+      router.push('/inventory');
+      break;
+    case 'stock-runway':
+      showRunwayAuditModal.value = true;
+      break;
+    case 'dead-stock-banner':
+      if (deadStock.value.count > 0) {
+        showDeadStockModal.value = true;
+      } else {
+        router.push('/inventory');
+      }
+      break;
+    case 'top-selling-products':
+      router.push('/top-selling-products');
+      break;
+  }
+};
 
 const activeMainTab = ref<'summary' | 'collection' | 'stock'>('summary');
 const showJengaAiDrawer = ref(false);
@@ -2786,9 +3115,11 @@ onMounted(() => {
   registerTabChangeHandler((tab) => {
     activeMainTab.value = tab;
   });
+  loadLayout();
   checkAndAutoStart(route.path);
   vm.fetchSettings();
   fetchData();
+  fetchPendingApprovals();
   fetchCustomersForDropdown();
   vm.fetchSuppliers();
   vm.fetchProducts();
@@ -2799,6 +3130,7 @@ watch(() => vm.activeBranchId.value, () => {
   cashflowData.value = null;
   customersList.value = [];
   fetchData();
+  fetchPendingApprovals();
   fetchCustomersForDropdown();
   vm.fetchSuppliers();
   vm.fetchProducts();

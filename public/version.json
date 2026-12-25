@@ -1,8 +1,8 @@
 {
-  "version": "4.9.2",
+  "version": "4.9.3",
   "downloadUrl": "/Jenga-Setup-Latest.exe",
   "windowsDownloadUrl": "/Jenga-Setup-Latest.exe",
   "macDownloadUrl": "/Jenga-Latest.dmg",
-  "releaseNotes": "Jenga POS v4.9.2: Stock adjustment updates, UI toast enhancements, PO and inventory refinements, and web update notifications.",
-  "releaseDate": "2026-12-24"
+  "releaseNotes": "Jenga POS v4.9.3: Stock adjustment updates, UI toast enhancements, PO and inventory refinements, and web update notifications.",
+  "releaseDate": "2026-12-25"
 }

@@ -12,11 +12,13 @@
         <!-- Header -->
         <div class="flex flex-col items-center text-center gap-1.5">
           <Store class="w-8 h-8 text-on-surface stroke-[2px]" />
-          <h1 class="text-md font-bold text-on-surface uppercase tracking-tight">{{ settings.name }} Jenga</h1>
+          <h1 class="text-md font-bold text-on-surface uppercase tracking-tight">{{ settings.name || vm.activeStoreName.value || 'Store' }}</h1>
           <div class="flex flex-col text-[10px] opacity-90 font-mono leading-relaxed mt-1">
-            <p>{{ settings.physicalAddress }}</p>
-            <p>TIN: {{ settings.tin }}</p>
-            <p>Tel: {{ settings.phone }}</p>
+            <p v-if="receiptBranchContact.branchName" class="font-bold">{{ receiptBranchContact.branchName }}</p>
+            <p v-if="receiptBranchContact.location">{{ receiptBranchContact.location }}</p>
+            <p v-if="settings.tin">TIN: {{ settings.tin }}</p>
+            <p v-if="receiptBranchContact.phone">Tel: {{ receiptBranchContact.phone }}</p>
+            <p v-if="receiptBranchContact.email">{{ receiptBranchContact.email }}</p>
           </div>
         </div>
 
@@ -94,9 +96,19 @@
           </div>
 
           <div class="flex justify-between w-full">
-            <span>{{ $t('receipt.taxVat') }}</span>
+            <span>{{ $t('receipt.taxVat') }} ({{ (transaction.vatMode || settings.vatMode) === 'EXCLUSIVE' ? 'Excl.' : 'Incl.' }})</span>
             <span class="text-on-surface font-bold">
               {{ formatCurrencyWithoutSymbol(transaction.tax, settings.currency) }}
+            </span>
+          </div>
+
+          <div v-if="transaction.extraExpenseAmount && transaction.extraExpenseAmount > 0" class="flex flex-col gap-0.5 w-full text-amber-700">
+            <div class="flex justify-between w-full">
+              <span>{{ $t('checkout.extraExpenseLabel') || 'Extra Expense' }}</span>
+              <span class="font-bold">+{{ formatCurrencyWithoutSymbol(transaction.extraExpenseAmount, settings.currency) }}</span>
+            </div>
+            <span v-if="transaction.extraExpenseNote" class="text-[9px] opacity-85 italic">
+              Note: {{ transaction.extraExpenseNote }}
             </span>
           </div>
           
@@ -271,7 +283,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
-import { formatCurrency, formatCurrencyWithoutSymbol } from '../models/mockData';
+import { formatCurrency, formatCurrencyWithoutSymbol, resolveBranchContact } from '../models/mockData';
 import { t } from '../i18n';
 import Modal from '../components/common/Modal.vue';
 import { 
@@ -296,6 +308,9 @@ if (!vm.lastTransaction.value) {
 
 const transaction = computed(() => vm.lastTransaction.value);
 const settings = computed(() => vm.settings.value);
+const receiptBranchContact = computed(() => {
+  return resolveBranchContact(vm.settings.value, transaction.value?.storeBranchId || vm.activeBranchId.value);
+});
 const showReversalModal = ref(false);
 const reversalReason = ref('');
 const isReversing = ref(false);

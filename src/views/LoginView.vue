@@ -584,7 +584,7 @@ import { isZoomActive, triggerLoginZoom } from '../services/loginAnimation';
 
 const vm = useAppViewModel();
 
-const appVersion = typeof __APP_VERSION__ !== 'undefined' ? `v${__APP_VERSION__}` : 'v4.9.2';
+const appVersion = typeof __APP_VERSION__ !== 'undefined' ? `v${__APP_VERSION__}` : 'v4.9.3';
 const isElectronApp = ref(isElectron());
 const showDownloadModal = ref(false);
 

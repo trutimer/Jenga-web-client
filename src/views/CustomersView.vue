@@ -1241,7 +1241,7 @@ const validateField = (field: string) => {
         errors.firstName = 'First name is required.';
       } else if (val.length < 2) {
         errors.firstName = 'First name must be at least 2 characters.';
-      } else if (!/^[a-zA-Z\s'\-]+$/.test(val)) {
+      } else if (!/^[a-zA-Z\s'-]+$/.test(val)) {
         errors.firstName = 'First name contains invalid characters.';
       } else {
         delete errors.firstName;
@@ -1258,7 +1258,7 @@ const validateField = (field: string) => {
         errors.lastName = 'Last name is required.';
       } else if (val.length < 2) {
         errors.lastName = 'Last name must be at least 2 characters.';
-      } else if (!/^[a-zA-Z\s'\-]+$/.test(val)) {
+      } else if (!/^[a-zA-Z\s'-]+$/.test(val)) {
         errors.lastName = 'Last name contains invalid characters.';
       } else {
         delete errors.lastName;
@@ -1287,7 +1287,7 @@ const validateField = (field: string) => {
     const val = (customerForm.value.phone || '').trim();
     if (!val) {
       errors.phone = 'Phone number is required.';
-    } else if (!/^\+?[0-9\s\-\(\)]{7,15}$/.test(val)) {
+    } else if (!/^\+?[0-9\s\-()]{7,15}$/.test(val)) {
       errors.phone = 'Invalid phone number (7-15 digits, e.g. +255 700 000 000).';
     } else {
       delete errors.phone;

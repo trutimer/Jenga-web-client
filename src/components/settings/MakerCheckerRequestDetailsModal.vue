@@ -865,11 +865,20 @@ const extraPayloadEntries = computed(() => {
   if (!payload || typeof payload !== 'object') return [];
   return Object.entries(payload)
     .filter(([k, v]) => !HIDDEN_SNAPSHOT_KEYS.has(k) && v !== null && v !== undefined && String(v).trim() !== '')
-    .map(([k, v]) => ({
-      key: k,
-      label: formatKeyLabel(k),
-      value: typeof v === 'object' ? JSON.stringify(v) : String(v)
-    }));
+    .map(([k, v]) => {
+      const isMoneyKey = /(amount|total|price|cost|balance|limit|discount|subtotal|cash|tax|expense|valuation)/i.test(k) && !/percent/i.test(k);
+      let displayVal = typeof v === 'object' ? JSON.stringify(v) : String(v);
+      if (isMoneyKey && typeof v !== 'object' && v !== '' && !Number.isNaN(Number(v))) {
+        displayVal = Number(v).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+      } else {
+        displayVal = formatEmbeddedAmounts(displayVal);
+      }
+      return {
+        key: k,
+        label: formatKeyLabel(k),
+        value: displayVal
+      };
+    });
 });
 
 const formatCurrency = (amount?: number | string | null): string => {
@@ -878,6 +887,20 @@ const formatCurrency = (amount?: number | string | null): string => {
   const num = Number(amount);
   if (Number.isNaN(num)) return `${code} ${amount}`;
   return `${code} ${num.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+};
+
+const formatEmbeddedAmounts = (text?: string | null): string => {
+  if (!text) return '';
+  return text.replace(/\b(TZS|USD|EUR)\s+(\d+(?:\.\d+)?)\b/g, (_match, curr, numStr) => {
+    const num = Number(numStr);
+    if (!Number.isFinite(num)) return `${curr} ${numStr}`;
+    const hasDecimal = numStr.includes('.');
+    const formatted = num.toLocaleString('en-US', {
+      minimumFractionDigits: hasDecimal ? 2 : 0,
+      maximumFractionDigits: 2
+    });
+    return `${curr} ${formatted}`;
+  });
 };
 
 const formatDateTime = (dateStr?: string): string => {

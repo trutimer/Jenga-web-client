@@ -244,8 +244,12 @@
             <span class="font-mono font-bold">-{{ formatCurrency(discount, currency) }}</span>
           </div>
           <div class="flex justify-between items-center text-xs sm:text-sm font-semibold text-on-surface-variant">
-            <span>{{ $t('checkout.taxVat') }}</span>
+            <span>{{ vatMode === 'EXCLUSIVE' ? ($t('checkout.taxVatExclusive') || 'Tax (18% VAT Excl.)') : $t('checkout.taxVat') }}</span>
             <span class="font-mono text-on-surface font-bold">{{ formatCurrency(tax, currency) }}</span>
+          </div>
+          <div v-if="effectiveExtraExpense > 0" class="flex justify-between items-center text-xs sm:text-sm font-semibold text-amber-700 dark:text-amber-400">
+            <span>{{ $t('checkout.extraExpenseLabel') || 'Extra Expense (Cashier Cash)' }}</span>
+            <span class="font-mono font-bold">+{{ formatCurrency(effectiveExtraExpense, currency) }}</span>
           </div>
           <div class="flex justify-between items-end pt-1.5 mt-0.5 border-t border-outline-variant/40">
             <span class="text-sm sm:text-base font-black uppercase tracking-tight text-on-surface">{{ $t('checkout.totalInvoice') }}</span>
@@ -293,6 +297,48 @@
           >
             <span class="font-semibold text-on-surface">Direct Bank Deposit / Transfer</span>
             <span class="font-mono font-bold text-primary">{{ formatCurrency(total, currency) }}</span>
+          </div>
+
+          <!-- Extra Expense (Non-Cash Only, Paid from Cashier Cash) -->
+          <div v-if="paymentMethod !== 'Cash'" class="mt-1.5 p-3 rounded-xl bg-surface-container border border-outline-variant/60 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-mono font-bold uppercase tracking-wider text-on-surface-variant">
+                {{ $t('checkout.extraExpenseTitle') || 'Extra Expense (From Cashier Cash)' }}
+              </span>
+              <span class="text-[10px] text-on-surface-variant/80">
+                {{ paymentMethod === 'On Credit' ? 'Added to Invoice' : 'Customer Reimburses' }}
+              </span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div class="relative">
+                <MoneyInput
+                  v-model="extraExpenseInput"
+                  placeholder="0"
+                  class="w-full bg-surface px-2.5 py-1.5 rounded-lg border border-outline-variant text-xs font-mono font-bold text-on-surface focus:border-primary focus:outline-none text-right"
+                />
+              </div>
+              <select
+                v-model="extraExpenseAccountId"
+                class="w-full bg-surface px-2 py-1.5 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface focus:border-primary focus:outline-none cursor-pointer"
+              >
+                <option value="">{{ $t('cashMovements.defaultOperatingExpense') || 'Default Operating Expense (5040)' }}</option>
+                <option v-for="acc in expenseAccounts" :key="acc.id" :value="acc.id">
+                  {{ acc.code }} - {{ acc.name }}
+                </option>
+              </select>
+            </div>
+            <div v-if="extraExpenseAmount > 0" class="flex flex-col gap-1">
+              <textarea
+                v-model="extraExpenseNote"
+                rows="2"
+                :placeholder="$t('checkout.extraExpenseNotePlaceholder') || 'Required: Explain what this expense is for (e.g., delivery, packing boxes)...'"
+                class="w-full bg-surface px-2.5 py-1.5 rounded-lg border text-xs text-on-surface focus:outline-none resize-none"
+                :class="!extraExpenseNote.trim() ? 'border-error focus:border-error' : 'border-outline-variant focus:border-primary'"
+              ></textarea>
+              <span v-if="!extraExpenseNote.trim()" class="text-[10px] font-semibold text-error">
+                {{ $t('checkout.extraExpenseNoteRequired') || 'A note explaining the extra expense is required.' }}
+              </span>
+            </div>
           </div>
 
           <!-- Customer Banner for On Credit -->
@@ -1028,8 +1074,9 @@ import { useUserViewModel } from '../viewmodels/useUserViewModel';
 import { makerCheckerService } from '../services/makerCheckerService';
 import { showToast } from '../services/toastService';
 import { customerService } from '../services/customerService';
+import { financeService } from '../services/financeService';
 import { useBarcodeScanner, playPOSSound } from '../composables/useBarcodeScanner';
-import type { Product, CartItem, Transaction, Customer, AppUser } from '../models/types';
+import type { Product, CartItem, Transaction, Customer, AppUser, ChartOfAccount } from '../models/types';
 import { formatCurrency, formatCurrencyWithoutSymbol } from '../models/mockData';
 import Modal from '../components/common/Modal.vue';
 import MoneyInput from '../components/common/MoneyInput.vue';
@@ -1099,6 +1146,25 @@ const selectedSupervisorId = ref<string>('');
 const enteredPin = ref<string>('');
 const isSubmittingSale = ref<boolean>(false);
 const maxCashierDiscountPercent = ref<number>(5);
+
+// Extra Expense State (Non-cash only, funded from cashier cash)
+const extraExpenseInput = ref<string>('');
+const extraExpenseNote = ref<string>('');
+const extraExpenseAccountId = ref<string>('');
+const chartOfAccounts = ref<ChartOfAccount[]>([]);
+
+const expenseAccounts = computed(() => {
+  return chartOfAccounts.value.filter(
+    a => a.accountType === 'EXPENSE' && (a.system === false || (a as any).is_system === false)
+  );
+});
+
+const loadExpenseAccounts = async () => {
+  try {
+    const list = await financeService.getChartOfAccounts(true);
+    chartOfAccounts.value = list || [];
+  } catch (_) {}
+};
 
 const cart = ref<(CartItem & { isWholesale?: boolean })[]>([]);
 
@@ -1306,6 +1372,7 @@ onMounted(() => {
     vm.fetchCurrentShift();
   }
   loadSupervisorData();
+  loadExpenseAccounts();
   window.addEventListener('keydown', handleKeydown);
 });
 
@@ -1520,14 +1587,38 @@ const subtotal = computed(() => {
   return grossSubtotal.value;
 });
 
-// 7. Net total payable
-const total = computed(() => {
+// 6b. VAT mode & Extra Expense
+const vatMode = computed<'INCLUSIVE' | 'EXCLUSIVE'>(() => {
+  return vm.settings.value.vatMode === 'EXCLUSIVE' ? 'EXCLUSIVE' : 'INCLUSIVE';
+});
+
+const netSalesSubtotal = computed(() => {
   return Math.max(0, subtotalAfterLineDiscounts.value - cartDiscountTotal.value);
 });
 
-// 8. Tax VAT
+const extraExpenseAmount = computed(() => {
+  const raw = parseFloat(String(extraExpenseInput.value || '').replace(/,/g, '')) || 0;
+  return Math.max(0, raw);
+});
+
+const effectiveExtraExpense = computed(() => {
+  return paymentMethod.value !== 'Cash' ? extraExpenseAmount.value : 0;
+});
+
+// 7. Tax VAT (18% of netSalesSubtotal; Inclusive extracts from total, Exclusive adds on top)
 const tax = computed(() => {
-  return (total.value * 0.18) / 1.18;
+  if (vatMode.value === 'EXCLUSIVE') {
+    return netSalesSubtotal.value * 0.18;
+  }
+  return (netSalesSubtotal.value * 0.18) / 1.18;
+});
+
+// 8. Net total payable (sales total + tax if exclusive + non-cash extra expense)
+const total = computed(() => {
+  const salesTotalWithVat = vatMode.value === 'EXCLUSIVE'
+    ? netSalesSubtotal.value + tax.value
+    : netSalesSubtotal.value;
+  return salesTotalWithVat + effectiveExtraExpense.value;
 });
 
 // 9. Effective overall discount % & discretionary discount % (excluding pre-approved promo rules)
@@ -1859,7 +1950,7 @@ const handleKeydown = (e: KeyboardEvent) => {
 };
 
 const cashReceivedValueTransformed = computed(() => {
-  const parsed = parseFloat(customCashInput.value) || 0;
+  const parsed = parseFloat(String(customCashInput.value || '').replace(/,/g, '')) || 0;
   if (parsed > 0) {
     if (currency.value === 'USD') return parsed * 2600;
     if (currency.value === 'EUR') return parsed * 2800;
@@ -1876,6 +1967,9 @@ const selectPaymentMethod = (method: 'Cash' | 'On Credit' | 'M-Pesa' | 'Bank Tra
   paymentMethod.value = method;
   if (method === 'Cash') {
     customCashInput.value = '';
+    extraExpenseInput.value = '';
+    extraExpenseNote.value = '';
+    extraExpenseAccountId.value = '';
   } else if (method === 'On Credit') {
     customCashInput.value = '0';
     if (!selectedCustomer.value) {
@@ -1885,6 +1979,12 @@ const selectPaymentMethod = (method: 'Cash' | 'On Credit' | 'M-Pesa' | 'Bank Tra
     customCashInput.value = formatCurrencyWithoutSymbol(total.value, currency.value);
   }
 };
+
+watch(total, (newTotal) => {
+  if (paymentMethod.value !== 'Cash' && paymentMethod.value !== 'On Credit') {
+    customCashInput.value = formatCurrencyWithoutSymbol(newTotal, currency.value);
+  }
+});
 
 const handleCompleteSale = async () => {
   if (vm.userRole.value === 'CASHIER' && (!vm.currentShift.value || vm.currentShift.value.status !== 'OPEN')) {
@@ -1911,6 +2011,11 @@ const handleCompleteSale = async () => {
       }), 'error');
       return;
     }
+  }
+
+  if (paymentMethod.value !== 'Cash' && extraExpenseAmount.value > 0 && !extraExpenseNote.value.trim()) {
+    showToast(t('checkout.extraExpenseNoteRequired') || 'Please write a note explaining what the extra expense is for.', 'error');
+    return;
   }
 
   if (paymentMethod.value === 'Cash' && cashReceivedValueTransformed.value < total.value) {
@@ -1971,6 +2076,10 @@ const executeSale = async (supervisorAuth: { supervisorId: string; pin: string }
       cartDiscountType: cartDiscountType.value,
       cartDiscountRate: cartDiscountValue.value,
       discountReason: cartDiscountReason.value || undefined,
+      vatMode: vatMode.value,
+      extraExpenseAmount: effectiveExtraExpense.value > 0 ? effectiveExtraExpense.value : 0,
+      extraExpenseNote: effectiveExtraExpense.value > 0 ? extraExpenseNote.value.trim() : undefined,
+      extraExpenseAccountId: effectiveExtraExpense.value > 0 && extraExpenseAccountId.value ? extraExpenseAccountId.value : undefined,
       supervisorAuth: supervisorAuth || undefined,
       requiresSupervisorApproval: isApprovalRequired.value || Boolean(supervisorAuth),
       refCode: paymentMethod.value === 'M-Pesa'
@@ -1988,9 +2097,15 @@ const executeSale = async (supervisorAuth: { supervisorId: string; pin: string }
       cartDiscountType.value = 'NONE';
       cartDiscountValue.value = 0;
       cartDiscountReason.value = '';
+      extraExpenseInput.value = '';
+      extraExpenseNote.value = '';
+      extraExpenseAccountId.value = '';
       showSupervisorModal.value = false;
       enteredPin.value = '';
     } else if (res && res.success) {
+      extraExpenseInput.value = '';
+      extraExpenseNote.value = '';
+      extraExpenseAccountId.value = '';
       showSupervisorModal.value = false;
       enteredPin.value = '';
     } else {

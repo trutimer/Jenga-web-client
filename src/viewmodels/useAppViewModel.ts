@@ -319,28 +319,27 @@ export function useAppViewModel() {
     try {
       const settingsData: any = await api.get(`/api/stores/${storeId}`);
       if (settingsData) {
+        const branchesList = Array.isArray(settingsData.branches) ? settingsData.branches : [];
+        const curBranchId = activeBranchId.value || localStorage.getItem('branchId');
+        const activeBranch = (curBranchId ? branchesList.find((b: any) => b.id === curBranchId) : null) || branchesList[0] || null;
+
+        if (activeBranch && activeBranch.name) {
+          activeBranchName.value = activeBranch.name;
+          localStorage.setItem('branchName', activeBranch.name);
+        }
+
         settings.value = {
-          name: settingsData.name,
+          name: settingsData.name || activeStoreName.value || localStorage.getItem('storeName') || '',
           tin: settingsData.tin || '',
-          physicalAddress: settingsData.physicalAddress || '',
-          phone: settingsData.phone || '',
-          email: settingsData.email || '',
+          physicalAddress: settingsData.physicalAddress || activeBranch?.location || '',
+          phone: settingsData.phone || activeBranch?.phone || '',
+          email: settingsData.email || activeBranch?.email || '',
           currency: (settingsData.currency || 'TZS') as 'TZS' | 'USD' | 'EUR',
           timezone: settingsData.timezone || 'Africa/Dar_es_Salaam',
           enablePerpetualCogs: true,
-          branches: settingsData.branches || [],
+          vatMode: settingsData.vatMode === 'EXCLUSIVE' ? 'EXCLUSIVE' : 'INCLUSIVE',
+          branches: branchesList,
         };
-
-        if (settingsData.branches && Array.isArray(settingsData.branches)) {
-          const curBranchId = activeBranchId.value || localStorage.getItem('branchId');
-          if (curBranchId) {
-            const found = settingsData.branches.find((b: any) => b.id === curBranchId);
-            if (found && found.name) {
-              activeBranchName.value = found.name;
-              localStorage.setItem('branchName', found.name);
-            }
-          }
-        }
       }
     } catch (err) {
       console.error('Failed to fetch settings:', err);
@@ -600,8 +599,13 @@ export function useAppViewModel() {
             })),
             subtotal: Number(s.grossAmount ?? s.subtotal) || totalVal,
             discount: Number(s.totalDiscountAmount) || 0,
-            tax: Number(s.taxAmount) || (totalVal * 0.18) / 1.18 || 0,
+            tax: s.taxAmount != null
+              ? Number(s.taxAmount)
+              : (s.vatMode === 'EXCLUSIVE' ? (totalVal * 0.18) / 1.18 : (totalVal * 0.18) / 1.18) || 0,
             total: totalVal,
+            vatMode: s.vatMode === 'EXCLUSIVE' ? 'EXCLUSIVE' : 'INCLUSIVE',
+            extraExpenseAmount: Number(s.extraExpenseAmount) || 0,
+            extraExpenseNote: s.extraExpenseNote || undefined,
             grossProfit: s.grossProfit != null ? Number(s.grossProfit) : undefined,
             paymentMethod: method,
             amountReceived: totalVal,
@@ -1165,6 +1169,7 @@ export function useAppViewModel() {
         currency: newSettings.currency,
         timezone: newSettings.timezone,
         enablePerpetualCogs: true,
+        vatMode: newSettings.vatMode || 'INCLUSIVE',
       });
       activeStoreName.value = newSettings.name;
       localStorage.setItem('storeName', newSettings.name);
@@ -1279,6 +1284,9 @@ export function useAppViewModel() {
         cartDiscountType: normalizedCartDiscountType,
         cartDiscountRate: txn.cartDiscountRate || 0,
         discountReason: txn.discountReason || undefined,
+        extraExpenseAmount: txn.extraExpenseAmount && txn.extraExpenseAmount > 0 ? txn.extraExpenseAmount : 0,
+        extraExpenseNote: txn.extraExpenseAmount && txn.extraExpenseAmount > 0 ? txn.extraExpenseNote : undefined,
+        extraExpenseAccountId: txn.extraExpenseAmount && txn.extraExpenseAmount > 0 && txn.extraExpenseAccountId ? txn.extraExpenseAccountId : undefined,
         items,
       };
 
@@ -1349,8 +1357,11 @@ export function useAppViewModel() {
         items: txn.items,
         subtotal: Number(createdSale.grossAmount || createdSale.totalAmount) || txn.subtotal,
         discount: Number(createdSale.totalDiscountAmount) || txn.discount,
-        tax: (Number(createdSale.totalAmount) * 0.18) / 1.18 || txn.tax,
+        tax: createdSale.taxAmount != null ? Number(createdSale.taxAmount) : txn.tax,
         total: Number(createdSale.totalAmount) || txn.total,
+        vatMode: createdSale.vatMode === 'EXCLUSIVE' ? 'EXCLUSIVE' : (txn.vatMode || settings.value.vatMode || 'INCLUSIVE'),
+        extraExpenseAmount: createdSale.extraExpenseAmount != null ? Number(createdSale.extraExpenseAmount) : (txn.extraExpenseAmount || 0),
+        extraExpenseNote: createdSale.extraExpenseNote || txn.extraExpenseNote,
         paymentMethod: txn.paymentMethod,
         amountReceived: txn.amountReceived,
         changeDue: txn.changeDue,

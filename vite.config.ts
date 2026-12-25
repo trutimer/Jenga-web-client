@@ -61,9 +61,7 @@ export default defineConfig(({ mode }) => {
         main: {
           entry: 'electron/main.ts',
           vite: {
-            define: {
-              ...(apiUrl ? { 'process.env.VITE_API_URL': JSON.stringify(apiUrl) } : {}),
-            },
+            define: (apiUrl ? { 'process.env.VITE_API_URL': JSON.stringify(apiUrl) } : {}),
             build: {
               rollupOptions: {
                 external: ['better-sqlite3']

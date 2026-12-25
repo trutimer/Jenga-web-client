@@ -87,6 +87,10 @@ export interface Transaction {
   cartDiscountType?: 'NONE' | 'PERCENTAGE' | 'FIXED_AMOUNT';
   cartDiscountRate?: number;
   discountReason?: string;
+  vatMode?: VatMode;
+  extraExpenseAmount?: number;
+  extraExpenseNote?: string;
+  extraExpenseAccountId?: string;
   supervisorAuth?: {
     supervisorId?: string;
     identifier?: string;
@@ -140,6 +144,8 @@ export interface Supplier {
   status: 'Active' | 'Inactive';
 }
 
+export type VatMode = 'INCLUSIVE' | 'EXCLUSIVE';
+
 export interface StoreSettings {
   logo?: string;
   name: string;
@@ -150,6 +156,7 @@ export interface StoreSettings {
   currency: 'TZS' | 'USD' | 'EUR';
   timezone: string;
   enablePerpetualCogs?: boolean;
+  vatMode?: VatMode;
   branches?: StoreBranchResponse[];
 }
 
@@ -245,6 +252,8 @@ export interface InvoiceItem {
   quantity: number;
   unitPrice: number;
   subtotal: number;
+  isWholesale?: boolean;
+  conversionFactor?: number;
 }
 
 export interface Invoice {
@@ -266,6 +275,8 @@ export interface Invoice {
   totalAmount: number;
   paidAmount: number;
   dueAmount: number;
+  extraExpenseAmount?: number;
+  extraExpenseNote?: string;
   dueDate?: string;
   status: InvoiceStatus;
   postedToGl?: boolean;

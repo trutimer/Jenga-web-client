@@ -414,6 +414,29 @@
                 </div>
               </div>
 
+              <!-- VAT Calculation Mode -->
+              <div class="grid grid-cols-1 gap-4">
+                <div class="flex flex-col gap-1.5">
+                  <label class="text-xs font-mono font-bold uppercase tracking-wider text-on-surface-variant">
+                    {{ $t('settings.vatModeLabel') || 'Checkout VAT Calculation Mode' }}
+                  </label>
+                  <div class="relative flex items-center">
+                    <Percent class="w-4 h-4 text-on-surface-variant absolute left-3.5 pointer-events-none" />
+                    <select
+                      v-model="storeVatMode"
+                      :disabled="!isOwnerOrAdmin"
+                      class="w-full bg-surface-container border border-outline-variant text-sm font-semibold rounded-lg pl-10 pr-3.5 py-2.5 outline-none focus:border-primary text-on-surface disabled:opacity-60 cursor-pointer"
+                    >
+                      <option value="INCLUSIVE">{{ $t('settings.vatModeInclusive') || 'VAT Inclusive (Default) — Product prices include 18% VAT' }}</option>
+                      <option value="EXCLUSIVE">{{ $t('settings.vatModeExclusive') || 'VAT Exclusive — Add 18% VAT on top of checkout subtotal' }}</option>
+                    </select>
+                  </div>
+                  <p class="text-[11px] text-on-surface-variant">
+                    {{ $t('settings.vatModeHint') || 'Choose whether checkout prices already include 18% VAT (Inclusive) or if 18% VAT should be added to the subtotal (Exclusive).' }}
+                  </p>
+                </div>
+              </div>
+
               <!-- Perpetual COGS Info Card -->
               <div class="p-4 rounded-xl bg-surface-container/60 border border-outline-variant/40 flex items-start gap-3">
                 <CheckCircle2 class="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
@@ -819,10 +842,10 @@
                       </span>
                     </div>
 
-                    <h5 class="text-sm font-bold text-on-surface truncate">{{ req.title }}</h5>
+                    <h5 class="text-sm font-bold text-on-surface truncate">{{ formatEmbeddedAmounts(req.title) }}</h5>
                     
                     <p v-if="req.description" class="text-xs text-on-surface-variant font-medium line-clamp-2">
-                      {{ req.description }}
+                      {{ formatEmbeddedAmounts(req.description) }}
                     </p>
 
                     <div class="flex items-center gap-4 text-xs pt-1 text-on-surface-variant">
@@ -875,7 +898,7 @@
               :is-open="showDecisionModal"
               :on-close="() => { showDecisionModal = false; }"
               :title="decisionType === 'approve' ? 'Approve Authorization Request' : 'Reject Authorization Request'"
-              :subtitle="activeRequest ? `${activeRequest.requestNumber} • ${activeRequest.title}` : ''"
+              :subtitle="activeRequest ? `${activeRequest.requestNumber} • ${formatEmbeddedAmounts(activeRequest.title)}` : ''"
               max-width="max-w-md"
             >
               <div class="space-y-4">
@@ -893,7 +916,7 @@
                     <span class="font-bold text-on-surface">{{ activeRequest.makerName }}</span>
                   </div>
                   <div v-if="activeRequest.description" class="pt-1 text-[11px] text-on-surface-variant border-t border-outline-variant/40">
-                    {{ activeRequest.description }}
+                    {{ formatEmbeddedAmounts(activeRequest.description) }}
                   </div>
                   <div class="pt-1.5 border-t border-outline-variant/40 flex justify-end">
                     <button
@@ -3023,6 +3046,7 @@ const storeName = ref('');
 const storeTin = ref('');
 const storeCurrency = ref<'TZS' | 'USD' | 'EUR'>('TZS');
 const storeTimezone = ref('Africa/Dar_es_Salaam');
+const storeVatMode = ref<'INCLUSIVE' | 'EXCLUSIVE'>('INCLUSIVE');
 const enablePerpetualCogs = ref(true);
 
 // Branch Profile states
@@ -3122,6 +3146,7 @@ const loadStoreSettings = async (force = false) => {
     storeTin.value = vm.settings.value.tin || '';
     storeCurrency.value = vm.settings.value.currency || 'TZS';
     storeTimezone.value = vm.settings.value.timezone || 'Africa/Dar_es_Salaam';
+    storeVatMode.value = vm.settings.value.vatMode === 'EXCLUSIVE' ? 'EXCLUSIVE' : 'INCLUSIVE';
     enablePerpetualCogs.value = !!vm.settings.value.enablePerpetualCogs;
 
     // Load branches from API or fallback
@@ -3234,6 +3259,20 @@ const getActionDesc = (action: MakerCheckerAction): string => {
 const formatCurrency = (amount?: number): string => {
   if (amount == null) return `${storeCurrency.value || 'TZS'} 0`;
   return `${storeCurrency.value || 'TZS'} ${Number(amount).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+};
+
+const formatEmbeddedAmounts = (text?: string | null): string => {
+  if (!text) return '';
+  return text.replace(/\b(TZS|USD|EUR)\s+(\d+(?:\.\d+)?)\b/g, (_match, curr, numStr) => {
+    const num = Number(numStr);
+    if (!Number.isFinite(num)) return `${curr} ${numStr}`;
+    const hasDecimal = numStr.includes('.');
+    const formatted = num.toLocaleString('en-US', {
+      minimumFractionDigits: hasDecimal ? 2 : 0,
+      maximumFractionDigits: 2
+    });
+    return `${curr} ${formatted}`;
+  });
 };
 
 const formatDateTime = (dateStr?: string): string => {
@@ -3707,7 +3746,8 @@ const handleSaveStore = async () => {
       email: branchEmail.value || '',
       currency: storeCurrency.value,
       timezone: storeTimezone.value,
-      enablePerpetualCogs: true
+      enablePerpetualCogs: true,
+      vatMode: storeVatMode.value
     });
 
     showToast(t('settings.storeUpdateSuccess') || 'Store settings updated successfully', 'success');

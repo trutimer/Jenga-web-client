@@ -1,5 +1,5 @@
 import type { PurchaseOrder, Supplier, StoreSettings } from '../models/types';
-import { formatCurrency, formatCurrencyWithoutSymbol } from '../models/mockData';
+import { formatCurrency, formatCurrencyWithoutSymbol, resolveBranchContact } from '../models/mockData';
 
 export function escapeHtml(str: unknown): string {
   if (str === null || str === undefined) return '';
@@ -19,25 +19,26 @@ export function generatePurchaseOrderVoucherHtml(
   const currency = settings?.currency || 'TZS';
   
   // Safe resolution of store and branch name (avoids "Loading Branch..." placeholder)
+  const branchContact = resolveBranchContact(settings, po.branchId, po.branchName);
   const rawSettingsName = settings?.name && settings.name !== 'Loading Branch...' ? settings.name : '';
   const storeName = escapeHtml(
     po.storeName || 
     rawSettingsName || 
     localStorage.getItem('storeName') || 
-    'Jenga Store'
+    'Store'
   );
 
   const branchName = escapeHtml(
     po.branchName || 
-    localStorage.getItem('branchName') || 
+    branchContact.branchName ||
     rawSettingsName || 
-    'Main Store Branch'
+    'Main Branch'
   );
 
-  const storeTin = escapeHtml(settings?.tin || '100-200-300');
-  const storeAddress = escapeHtml(settings?.physicalAddress || 'Dar es Salaam, Tanzania');
-  const storePhone = escapeHtml(settings?.phone || '+255 700 000 000');
-  const storeEmail = escapeHtml(settings?.email || 'procurement@jengapos.com');
+  const storeTin = escapeHtml(settings?.tin || 'N/A');
+  const storeAddress = escapeHtml(branchContact.location);
+  const storePhone = escapeHtml(branchContact.phone);
+  const storeEmail = escapeHtml(branchContact.email);
 
   // Supplier Details
   const supName = escapeHtml(supplier?.name || po.supplierName || 'General Vendor');
@@ -614,14 +615,14 @@ export function generatePurchaseOrderVoucherHtml(
       </div>
     </div>
 
-    <!-- 7. FOOTER WITH JENGA BRANDING -->
+    <!-- 7. FOOTER -->
     <div class="footer">
       <div class="footer-left">
         PO Reference ID: #${escapeHtml(po.id)} &nbsp;•&nbsp; Generated on: ${new Date().toLocaleString('en-GB')}<br>
         This document serves as an official commercial procurement authorization.
       </div>
       <div class="footer-brand">
-        Powered by <span>Jenga</span> Enterprise POS
+        <span>${storeName}</span>
       </div>
     </div>
 

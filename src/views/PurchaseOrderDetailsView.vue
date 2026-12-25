@@ -849,9 +849,9 @@
             {{ displayStoreName }}
           </h1>
           <p class="text-[10.5px] text-black leading-snug mt-1">
-            <strong>TIN:</strong> {{ storeSettings?.tin || '100-200-300' }} &nbsp;•&nbsp; <strong>Branch:</strong> {{ displayBranchName }}<br>
-            {{ storeSettings?.physicalAddress || 'Dar es Salaam, Tanzania' }}<br>
-            Phone: {{ storeSettings?.phone || '+255 700 000 000' }} &nbsp;•&nbsp; Email: {{ storeSettings?.email || 'procurement@jengapos.com' }}
+            <strong>TIN:</strong> {{ storeSettings?.tin || 'N/A' }} &nbsp;•&nbsp; <strong>Branch:</strong> {{ displayBranchName }}<br>
+            <template v-if="activeBranchDetails.location">{{ activeBranchDetails.location }}<br></template>
+            <template v-if="activeBranchDetails.phone">Phone: {{ activeBranchDetails.phone }}</template><template v-if="activeBranchDetails.phone && activeBranchDetails.email"> &nbsp;•&nbsp; </template><template v-if="activeBranchDetails.email">Email: {{ activeBranchDetails.email }}</template>
           </p>
         </div>
 
@@ -1054,7 +1054,7 @@ import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import { purchaseOrderService } from '../services/purchaseOrderService';
 import { makerCheckerService } from '../services/makerCheckerService';
 import { showToast } from '../services/toastService';
-import { formatCurrency, formatCurrencyWithoutSymbol } from '../models/mockData';
+import { formatCurrency, formatCurrencyWithoutSymbol, resolveBranchContact } from '../models/mockData';
 import { printPurchaseOrderVoucher } from '../utils/purchaseOrderVoucherGenerator';
 import Modal from '../components/common/Modal.vue';
 import JengaLoader from '../components/common/JengaLoader.vue';
@@ -1135,6 +1135,9 @@ const canSubmitPo = computed(() => isOwnerOrAdmin.value || vm.hasPermission('pur
 const canReceivePo = computed(() => isOwnerOrAdmin.value || vm.hasPermission('purchase_order:receive'));
 
 const storeSettings = computed(() => vm.settings.value);
+const activeBranchDetails = computed(() => {
+  return resolveBranchContact(vm.settings.value, po.value?.branchId || vm.activeBranchId.value, po.value?.branchName);
+});
 const currentSupplier = computed(() => {
   if (!po.value?.supplierId) return null;
   return vm.suppliers.value.find(s => s.id === po.value?.supplierId) || null;
@@ -1144,7 +1147,7 @@ const displayStoreName = computed(() => {
   if (po.value?.storeName) return po.value.storeName;
   const sName = vm.settings.value?.name;
   if (sName && sName !== 'Loading Branch...') return sName;
-  return localStorage.getItem('storeName') || 'Jenga Store';
+  return localStorage.getItem('storeName') || 'Store';
 });
 
 const displayBranchName = computed(() => {
