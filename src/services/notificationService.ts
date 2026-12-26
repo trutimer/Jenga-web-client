@@ -5,12 +5,28 @@ import type {
   UnreadCountResponse
 } from '../models/types';
 
+function resolveContextIds(params?: { storeId?: string; branchId?: string }) {
+  const rawStoreId = params?.storeId ?? (typeof localStorage !== 'undefined' ? localStorage.getItem('storeId') : null);
+  const rawBranchId = params?.branchId ?? (typeof localStorage !== 'undefined' ? localStorage.getItem('branchId') : null);
+
+  const storeId = rawStoreId && rawStoreId !== 'null' && rawStoreId !== 'undefined' && rawStoreId.trim() !== ''
+    ? rawStoreId.trim()
+    : undefined;
+  const branchId = rawBranchId && rawBranchId !== 'null' && rawBranchId !== 'undefined' && rawBranchId.trim() !== ''
+    ? rawBranchId.trim()
+    : undefined;
+
+  return { storeId, branchId };
+}
+
 export const notificationService = {
   /**
-   * Fetch inbox notifications with optional unread filter and pagination.
+   * Fetch inbox notifications with optional unread filter, store/branch scope, and pagination.
    */
   async getInbox(params?: {
     unreadOnly?: boolean;
+    storeId?: string;
+    branchId?: string;
     page?: number;
     size?: number;
   }): Promise<PageResponse<NotificationInboxItem>> {
@@ -18,6 +34,9 @@ export const notificationService = {
     if (params?.unreadOnly !== undefined) {
       query.append('unreadOnly', params.unreadOnly.toString());
     }
+    const { storeId, branchId } = resolveContextIds(params);
+    if (storeId) query.append('storeId', storeId);
+    if (branchId) query.append('branchId', branchId);
     query.append('page', (params?.page ?? 0).toString());
     query.append('size', (params?.size ?? 20).toString());
 
@@ -26,10 +45,15 @@ export const notificationService = {
   },
 
   /**
-   * Fetch unread notification count for badge rendering.
+   * Fetch unread notification count for badge rendering, scoped to active store & branch.
    */
-  async getUnreadCount(): Promise<UnreadCountResponse> {
-    return api.get<UnreadCountResponse>('/api/notifications/unread-count', { suppressToast: true });
+  async getUnreadCount(params?: { storeId?: string; branchId?: string }): Promise<UnreadCountResponse> {
+    const query = new URLSearchParams();
+    const { storeId, branchId } = resolveContextIds(params);
+    if (storeId) query.append('storeId', storeId);
+    if (branchId) query.append('branchId', branchId);
+    const qs = query.toString();
+    return api.get<UnreadCountResponse>(`/api/notifications/unread-count${qs ? `?${qs}` : ''}`, { suppressToast: true });
   },
 
   /**
@@ -40,10 +64,15 @@ export const notificationService = {
   },
 
   /**
-   * Mark all unread notifications as read for the current user.
+   * Mark all unread notifications as read for the current user within the active store/branch.
    */
-  async markAllAsRead(): Promise<{ updatedCount: number; message: string }> {
-    return api.post<{ updatedCount: number; message: string }>('/api/notifications/mark-all-read', {}, { suppressToast: true });
+  async markAllAsRead(params?: { storeId?: string; branchId?: string }): Promise<{ updatedCount: number; message: string }> {
+    const query = new URLSearchParams();
+    const { storeId, branchId } = resolveContextIds(params);
+    if (storeId) query.append('storeId', storeId);
+    if (branchId) query.append('branchId', branchId);
+    const qs = query.toString();
+    return api.post<{ updatedCount: number; message: string }>(`/api/notifications/mark-all-read${qs ? `?${qs}` : ''}`, {}, { suppressToast: true });
   },
 
   /**

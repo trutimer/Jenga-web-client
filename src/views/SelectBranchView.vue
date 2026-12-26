@@ -605,12 +605,18 @@ const selectBranch = async (b: StoreBranch) => {
         vm.activeStoreId.value = targetStoreId;
         vm.activeBranchId.value = b.id;
         vm.activeBranchName.value = b.name;
+        window.dispatchEvent(new CustomEvent('branch-context-changed', {
+          detail: { branchId: b.id, storeId: targetStoreId }
+        }));
       }
     } else {
       localStorage.setItem('branchId', b.id);
       localStorage.setItem('branchName', b.name);
       vm.activeBranchId.value = b.id;
       vm.activeBranchName.value = b.name;
+      window.dispatchEvent(new CustomEvent('branch-context-changed', {
+        detail: { branchId: b.id, storeId: null }
+      }));
     }
 
     showToast(t('selectBranch.branchVerifiedToast', { name: b.name }), 'success');

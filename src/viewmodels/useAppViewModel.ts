@@ -243,6 +243,9 @@ registerSessionExpireCallback(() => {
   products.value = [];
   productsLastSyncedAt.value = null;
   loadedProductsCacheKey.value = null;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('auth-context-cleared'));
+  }
 });
 
 // Lockout & inactivity functions
@@ -270,6 +273,9 @@ export const lockScreen = () => {
   products.value = [];
   productsLastSyncedAt.value = null;
   loadedProductsCacheKey.value = null;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('auth-context-cleared'));
+  }
   clearAuthStorage();
   router.push('/login');
 };
@@ -869,6 +875,11 @@ export function useAppViewModel() {
         console.warn('Failed to update sync branch context:', err);
       }
     }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('branch-context-changed', {
+        detail: { branchId: newBranchId || null, storeId: newStoreId || activeStoreId.value || null }
+      }));
+    }
   };
 
   const switchContext = async (targetStoreId: string, targetBranchId?: string): Promise<boolean> => {
@@ -1150,6 +1161,9 @@ export function useAppViewModel() {
     clearAuthStorage();
     if (forgetPhone) {
       localStorage.removeItem('lastPhone');
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('auth-context-cleared'));
     }
     router.push('/login');
   };

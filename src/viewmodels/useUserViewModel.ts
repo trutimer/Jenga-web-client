@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 import { api } from '../services/api';
 import { showToast } from '../services/toastService';
-import type { AppUser, UserCreateRequest, StoreBranch, CashierShift, ShiftDetail, Permission, UserPermissionsResponse } from '../models/types';
+import type { AppUser, UserCreateRequest, UserUpdateRequest, StoreBranch, CashierShift, ShiftDetail, Permission, UserPermissionsResponse } from '../models/types';
 
 export function useUserViewModel() {
   const users = ref<AppUser[]>([]);
@@ -146,6 +146,16 @@ export function useUserViewModel() {
     }
   };
 
+  const updateUser = async (id: string, request: UserUpdateRequest): Promise<AppUser> => {
+    const updated = await api.put<AppUser>(`/api/users/${id}`, request, { suppressToast: true });
+    showToast('User profile updated successfully', 'success');
+    const idx = users.value.findIndex(u => u.id === id);
+    if (idx !== -1 && updated) {
+      users.value[idx] = { ...users.value[idx], ...updated };
+    }
+    return updated;
+  };
+
   const blockUser = async (id: string): Promise<boolean> => {
     try {
       await api.post(`/api/users/${id}/block`, {});
@@ -214,6 +224,7 @@ export function useUserViewModel() {
     fetchShiftDetails,
     fetchBranches,
     createUser,
+    updateUser,
     blockUser,
     unblockUser,
     deleteUser,

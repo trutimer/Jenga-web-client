@@ -47,7 +47,9 @@
                 {{ $t('notifications.newBadge', { count: unreadCount }) }}
               </span>
             </div>
-            <p class="text-[11px] text-on-surface-variant font-medium truncate">{{ $t('notifications.subtitle') }}</p>
+            <p class="text-[11px] text-on-surface-variant font-medium truncate">
+              {{ appVm.activeBranchName.value ? `${appVm.activeBranchName.value} • ` : '' }}{{ $t('notifications.subtitle') }}
+            </p>
           </div>
         </div>
 
@@ -294,7 +296,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useNotificationViewModel } from '../../viewmodels/useNotificationViewModel';
 import { useAppViewModel } from '../../viewmodels/useAppViewModel';
@@ -564,6 +566,18 @@ const getPriorityText = (priority?: string) => {
 onMounted(() => {
   startPolling(30000);
 });
+
+watch(
+  () => [appVm.activeBranchId.value, appVm.activeStoreId.value],
+  ([newBranch, newStore], [oldBranch, oldStore]) => {
+    if (newBranch !== oldBranch || newStore !== oldStore) {
+      vm.refreshForBranchChange();
+      if (isOpen.value) {
+        fetchNotifications(true);
+      }
+    }
+  }
+);
 
 onUnmounted(() => {
   stopPolling();

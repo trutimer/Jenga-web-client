@@ -28,6 +28,9 @@ export type WebSocketConnectionState = 'DISCONNECTED' | 'CONNECTING' | 'CONNECTE
 
 export interface RealtimeEnvelope<T = any> {
   type: string;
+  eventType?: string;
+  storeId?: string;
+  branchId?: string;
   payload: T;
   timestamp: string;
   traceId?: string;
@@ -68,6 +71,9 @@ export interface RealtimeCashMovementEvent {
 export interface RealtimeNotificationEvent {
   notificationId: string;
   recipientId: string;
+  storeId?: string;
+  branchId?: string;
+  branchName?: string;
   title: string;
   message: string;
   type: string;

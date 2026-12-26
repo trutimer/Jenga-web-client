@@ -423,10 +423,21 @@ export interface UserCreateRequest {
   role: UserRole;
 }
 
+export interface UserUpdateRequest {
+  storeId?: string;
+  branchId?: string;
+  assignedLocationId?: string;
+  fullName: string;
+  phone: string;
+  email?: string;
+  role: UserRole;
+}
+
 export interface CashierShift {
   id: string;
   storeId: string;
   branchId: string;
+  branchName?: string;
   cashierId: string;
   cashierName?: string;
   terminalId?: string;

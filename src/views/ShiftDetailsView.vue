@@ -27,11 +27,56 @@
         </div>
       </div>
 
-      <div v-if="detail?.shift" class="flex items-center gap-3 bg-surface border border-outline-variant px-4 py-2.5 rounded-2xl shadow-sm">
-        <Clock class="w-4 h-4 text-primary shrink-0" />
-        <div class="flex flex-col text-xs font-mono">
-          <span class="text-on-surface-variant">{{ $t('shiftDetails.opened', { date: formatDate(detail.shift.openedAt) }) }}</span>
-          <span class="text-on-surface font-semibold">{{ $t('shiftDetails.closed', { date: detail.shift.closedAt ? formatDate(detail.shift.closedAt) : $t('cashierShifts.stillActive') }) }}</span>
+      <div v-if="detail?.shift" class="flex flex-wrap items-center gap-3">
+        <div class="flex items-center gap-3 bg-surface border border-outline-variant px-4 py-2.5 rounded-2xl shadow-sm">
+          <Clock class="w-4 h-4 text-primary shrink-0" />
+          <div class="flex flex-col text-xs font-mono">
+            <span class="text-on-surface-variant">{{ $t('shiftDetails.opened', { date: formatDate(detail.shift.openedAt) }) }}</span>
+            <span class="text-on-surface font-semibold">{{ $t('shiftDetails.closed', { date: detail.shift.closedAt ? formatDate(detail.shift.closedAt) : $t('cashierShifts.stillActive') }) }}</span>
+          </div>
+        </div>
+
+        <!-- Export Shift Report Dropdown -->
+        <div ref="exportMenuRef" class="relative">
+          <button
+            type="button"
+            @click="showExportMenu = !showExportMenu"
+            class="h-11 px-4 bg-primary text-on-primary rounded-2xl font-bold text-xs hover:bg-opacity-95 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer shadow-sm shadow-primary/20 border-0"
+          >
+            <Download class="w-4 h-4" />
+            <span>{{ $t('shiftDetails.exportReport') }}</span>
+            <ChevronDown class="w-3.5 h-3.5 transition-transform" :class="{ 'rotate-180': showExportMenu }" />
+          </button>
+
+          <div
+            v-if="showExportMenu"
+            class="absolute right-0 mt-2 w-56 bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-xl py-1.5 z-30 animate-fade-in"
+          >
+            <button
+              type="button"
+              @click="handleExportShift('PDF')"
+              class="w-full px-4 py-2.5 text-left text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary flex items-center gap-2.5 transition-colors cursor-pointer bg-transparent border-0"
+            >
+              <FileText class="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{{ $t('shiftDetails.exportPdf') }}</span>
+            </button>
+            <button
+              type="button"
+              @click="handleExportShift('EXCEL')"
+              class="w-full px-4 py-2.5 text-left text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary flex items-center gap-2.5 transition-colors cursor-pointer bg-transparent border-0"
+            >
+              <FileSpreadsheet class="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{{ $t('shiftDetails.exportExcel') }}</span>
+            </button>
+            <button
+              type="button"
+              @click="handleExportShift('CSV')"
+              class="w-full px-4 py-2.5 text-left text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary flex items-center gap-2.5 transition-colors cursor-pointer bg-transparent border-0"
+            >
+              <Download class="w-4 h-4 text-sky-600 shrink-0" />
+              <span>{{ $t('shiftDetails.exportCsv') }}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -67,15 +112,23 @@
         </div>
 
         <!-- Expected Cash -->
-        <div class="bg-surface rounded-2xl border border-outline-variant p-4 shadow-sm flex flex-col justify-between">
-          <div class="flex justify-between items-start gap-1">
-            <span class="text-xs font-bold text-on-surface-variant uppercase tracking-wider truncate">{{ $t('shiftDetails.expectedCash') }}</span>
+        <button
+          type="button"
+          @click="showExpectedCashModal = true"
+          class="bg-surface rounded-2xl border border-outline-variant p-4 shadow-sm flex flex-col justify-between text-left cursor-pointer hover:border-primary/50 hover:shadow-md transition-all group"
+          title="Click to view Expected Cash formula"
+        >
+          <div class="flex justify-between items-start gap-1 w-full">
+            <span class="text-xs font-bold text-on-surface-variant uppercase tracking-wider truncate flex items-center gap-1 group-hover:text-primary transition-colors">
+              <span>{{ $t('shiftDetails.expectedCash') }}</span>
+              <Info class="w-3.5 h-3.5 shrink-0 opacity-70 group-hover:opacity-100" />
+            </span>
             <span v-if="(detail.summary.customerCashPayments || 0) > 0" class="text-[10px] font-bold bg-emerald-500/10 text-emerald-700 px-1.5 py-0.5 rounded-full shrink-0" title="Includes customer debt cash collections">
               +{{ formatCurrency(detail.summary.customerCashPayments || 0) }} Debt Cash
             </span>
           </div>
           <span class="text-sm sm:text-base lg:text-sm xl:text-base 2xl:text-lg font-black text-on-surface font-mono tracking-tight amount-compact truncate mt-2">{{ formatCurrency(detail.summary.expectedCash) }}</span>
-        </div>
+        </button>
 
         <!-- Pay Ins -->
         <div class="bg-surface rounded-2xl border border-outline-variant p-4 shadow-sm flex flex-col justify-between">
@@ -160,7 +213,7 @@
                 <div class="flex items-center gap-2">
                   <div class="w-3 h-3 rounded-full bg-emerald-500"></div>
                   <Banknote class="w-4 h-4 text-emerald-600" />
-                  <span class="text-sm font-semibold text-on-surface">{{ $t('reports.cashDrawer') }}</span>
+                  <span class="text-sm font-semibold text-on-surface">{{ $t('shiftDetails.cashSales') }}</span>
                 </div>
                 <div class="flex flex-col text-right font-mono">
                   <span class="text-sm font-bold text-on-surface">{{ formatCurrency(paymentStats.cashAmount) }}</span>
@@ -328,7 +381,7 @@
                 <td class="px-5 py-4 text-center">
                   <div class="flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-wider text-on-surface">
                     <Banknote v-if="sale.paymentMethod === 'CASH'" class="w-3.5 h-3.5 text-emerald-600" />
-                    <CreditCard v-else-if="sale.paymentMethod === 'CARD'" class="w-3.5 h-3.5 text-blue-600" />
+                    <CreditCard v-else-if="sale.paymentMethod === 'CARD' || sale.paymentMethod === 'BANK_TRANSFER'" class="w-3.5 h-3.5 text-blue-600" />
                     <Smartphone v-else-if="sale.paymentMethod === 'MOBILE'" class="w-3.5 h-3.5 text-purple-600" />
                     <span>{{ sale.paymentMethod }}</span>
                   </div>
@@ -564,23 +617,81 @@
         </div>
       </div>
     </Modal>
+
+    <!-- Expected Cash Formula Modal -->
+    <Modal
+      :isOpen="showExpectedCashModal"
+      :title="`${$t('shiftDetails.expectedCash')} Breakdown`"
+      :onClose="() => showExpectedCashModal = false"
+      maxWidth="max-w-md"
+    >
+      <div v-if="detail?.summary" class="flex flex-col gap-4">
+        <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant text-xs text-on-surface-variant leading-relaxed">
+          <span class="font-bold text-on-surface">Formula:</span>
+          Opening Cash + Cash Sales + Debt Cash Collections + Pay Ins &minus; Pay Outs
+          <span v-if="expectedCashBreakdown.cashDrops > 0"> &minus; Cash Drops</span>
+          <span v-if="expectedCashBreakdown.supplierCash > 0"> &minus; Supplier Cash Payments</span>
+        </div>
+
+        <div class="divide-y divide-outline-variant rounded-xl border border-outline-variant bg-surface-container-lowest overflow-hidden text-sm">
+          <div class="flex items-center justify-between px-4 py-2.5">
+            <span class="text-on-surface-variant font-medium">{{ $t('cashierShifts.openingCash') }}</span>
+            <span class="font-mono font-bold text-on-surface">{{ formatCurrency(expectedCashBreakdown.opening) }}</span>
+          </div>
+          <div class="flex items-center justify-between px-4 py-2.5">
+            <span class="text-on-surface-variant font-medium">{{ $t('shiftDetails.cashSales') }}</span>
+            <span class="font-mono font-bold text-emerald-600">+{{ formatCurrency(expectedCashBreakdown.cashSales) }}</span>
+          </div>
+          <div class="flex items-center justify-between px-4 py-2.5">
+            <span class="text-on-surface-variant font-medium">Customer Debt Collections (Cash)</span>
+            <span class="font-mono font-bold text-emerald-600">+{{ formatCurrency(expectedCashBreakdown.debtCash) }}</span>
+          </div>
+          <div class="flex items-center justify-between px-4 py-2.5">
+            <span class="text-on-surface-variant font-medium">{{ $t('shiftDetails.payIns') }}</span>
+            <span class="font-mono font-bold text-emerald-600">+{{ formatCurrency(expectedCashBreakdown.payIns) }}</span>
+          </div>
+          <div class="flex items-center justify-between px-4 py-2.5">
+            <span class="text-on-surface-variant font-medium">{{ $t('shiftDetails.payOuts') }}</span>
+            <span class="font-mono font-bold text-rose-600">-{{ formatCurrency(expectedCashBreakdown.payOuts) }}</span>
+          </div>
+          <div v-if="expectedCashBreakdown.cashDrops > 0" class="flex items-center justify-between px-4 py-2.5">
+            <span class="text-on-surface-variant font-medium">Cash Drops</span>
+            <span class="font-mono font-bold text-rose-600">-{{ formatCurrency(expectedCashBreakdown.cashDrops) }}</span>
+          </div>
+          <div v-if="expectedCashBreakdown.supplierCash > 0" class="flex items-center justify-between px-4 py-2.5">
+            <span class="text-on-surface-variant font-medium">Supplier Cash Payments</span>
+            <span class="font-mono font-bold text-rose-600">-{{ formatCurrency(expectedCashBreakdown.supplierCash) }}</span>
+          </div>
+        </div>
+
+        <div class="flex justify-between items-center px-4 py-3 bg-primary-container/20 rounded-xl border border-primary/20">
+          <span class="font-black text-on-surface uppercase tracking-wider text-sm">{{ $t('shiftDetails.expectedCash') }}</span>
+          <span class="font-black font-mono text-lg text-primary">{{ formatCurrency(expectedCashBreakdown.expectedCash) }}</span>
+        </div>
+      </div>
+    </Modal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { 
   ArrowLeft, Clock, Banknote, CreditCard, Smartphone, 
   TrendingUp, PieChart, Receipt, Search, Eye, ArrowDownRight,
-  RotateCcw, AlertCircle
+  RotateCcw, AlertCircle, Info, Download, ChevronDown, FileText, FileSpreadsheet
 } from 'lucide-vue-next';
 import { useUserViewModel } from '../viewmodels/useUserViewModel';
 import { useAppViewModel } from '../viewmodels/useAppViewModel';
 import type { ShiftDetail } from '../models/types';
-import { formatCurrency } from '../models/mockData';
+import { formatCurrency, resolveBranchContact } from '../models/mockData';
 import { t } from '../i18n';
 import Modal from '../components/common/Modal.vue';
+import {
+  exportShiftToPDF,
+  exportShiftToExcelHtml,
+  exportShiftToCSV
+} from '../utils/shiftReportExporter';
 
 const route = useRoute();
 const router = useRouter();
@@ -590,10 +701,19 @@ const appVm = useAppViewModel();
 const shiftId = computed(() => route.params.id as string);
 const detail = ref<ShiftDetail | null>(null);
 const selectedSale = ref<any | null>(null);
+const showExpectedCashModal = ref(false);
 const saleSearchQuery = ref('');
 const showReversalPrompt = ref(false);
 const reversalReason = ref('');
 const isReversingSale = ref(false);
+const showExportMenu = ref(false);
+const exportMenuRef = ref<HTMLElement | null>(null);
+
+const handleClickOutsideExport = (e: MouseEvent) => {
+  if (showExportMenu.value && exportMenuRef.value && !exportMenuRef.value.contains(e.target as Node)) {
+    showExportMenu.value = false;
+  }
+};
 
 const canSupervisorReverse = computed(() => {
   const role = (appVm.userRole.value || localStorage.getItem('cashierRole') || '').toUpperCase();
@@ -626,12 +746,17 @@ const submitSupervisorReversal = async () => {
 };
 
 onMounted(async () => {
+  document.addEventListener('click', handleClickOutsideExport);
   if (shiftId.value) {
     const res = await fetchShiftDetails(shiftId.value);
     if (res) {
       detail.value = res;
     }
   }
+});
+
+onUnmounted(() => {
+  document.removeEventListener('click', handleClickOutsideExport);
 });
 
 const goBack = () => {
@@ -646,6 +771,7 @@ const shiftCashSummary = computed(() => {
   const movements = detail.value?.cashMovements || [];
   let payIns = 0;
   let payOuts = 0;
+  let cashDrops = 0;
   let payInCount = 0;
   let payOutCount = 0;
 
@@ -658,10 +784,25 @@ const shiftCashSummary = computed(() => {
     } else if (type === 'PAY_OUT' || type === 'CASH_OUT') {
       payOuts += amount;
       payOutCount++;
+    } else if (type === 'CASH_DROP') {
+      cashDrops += amount;
     }
   }
 
-  return { payIns, payOuts, payInCount, payOutCount };
+  return { payIns, payOuts, cashDrops, payInCount, payOutCount };
+});
+
+const expectedCashBreakdown = computed(() => {
+  const s = detail.value?.summary;
+  const opening = Number(s?.openingCash) || 0;
+  const cashSales = Number(s?.cashSales ?? paymentStats.value.cashAmount) || 0;
+  const debtCash = Number(s?.customerCashPayments) || 0;
+  const payIns = shiftCashSummary.value.payIns;
+  const payOuts = shiftCashSummary.value.payOuts;
+  const cashDrops = shiftCashSummary.value.cashDrops;
+  const supplierCash = Number(s?.supplierCashPayments) || 0;
+  const expectedCash = Number(s?.expectedCash) || 0;
+  return { opening, cashSales, debtCash, payIns, payOuts, cashDrops, supplierCash, expectedCash };
 });
 
 const paymentStats = computed(() => {
@@ -675,11 +816,12 @@ const paymentStats = computed(() => {
 
   for (const s of detail.value.sales) {
     const st = String(s.status || '').toUpperCase();
+    const pm = String(s.paymentMethod || '').toUpperCase();
     if (st === 'PAID' || st === 'UNPAID' || st === 'PARTIALLY_PAID' || st === 'COMPLETED') {
-      if (s.paymentMethod === 'CASH') cashAmount += s.totalAmount || 0;
-      else if (s.paymentMethod === 'CARD') cardAmount += s.totalAmount || 0;
-      else if (s.paymentMethod === 'MOBILE') mobileAmount += s.totalAmount || 0;
-      else if (s.paymentMethod === 'CREDIT') creditAmount += s.totalAmount || 0;
+      if (pm === 'CASH') cashAmount += s.totalAmount || 0;
+      else if (pm === 'CARD' || pm === 'BANK_TRANSFER') cardAmount += s.totalAmount || 0;
+      else if (pm === 'MOBILE') mobileAmount += s.totalAmount || 0;
+      else if (pm === 'CREDIT') creditAmount += s.totalAmount || 0;
     }
   }
   const total = cashAmount + cardAmount + mobileAmount + creditAmount;
@@ -776,5 +918,51 @@ const formatTime = (isoString: string) => {
   if (!isoString) return '';
   const d = new Date(isoString);
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+
+const handleExportShift = (format: 'PDF' | 'EXCEL' | 'CSV') => {
+  showExportMenu.value = false;
+  if (!detail.value) return;
+
+  const targetStoreId = detail.value.shift?.storeId;
+  const matchedStore = targetStoreId
+    ? appVm.userStores.value.find(s => s.id === targetStoreId)
+    : undefined;
+  const settingsName =
+    appVm.settings.value?.name && appVm.settings.value.name !== 'Loading Branch...'
+      ? appVm.settings.value.name
+      : '';
+  const storeName =
+    matchedStore?.name ||
+    appVm.activeStoreName.value ||
+    settingsName ||
+    localStorage.getItem('storeName') ||
+    'Store';
+
+  const branchId = detail.value.summary?.branchId || detail.value.shift?.branchId;
+  const branchName = detail.value.summary?.branchName || detail.value.shift?.branchName;
+  const branchContact = resolveBranchContact(appVm.settings.value, branchId, branchName);
+
+  const exportCtx = {
+    detail: detail.value,
+    storeName,
+    storeTin: appVm.settings.value?.tin || undefined,
+    branchAddress: branchContact.location,
+    branchPhone: branchContact.phone,
+    branchEmail: branchContact.email,
+    generatedBy: appVm.user.value || localStorage.getItem('cashierName') || 'Admin',
+    currency: appVm.settings.value?.currency,
+    paymentStats: paymentStats.value,
+    cashSummary: shiftCashSummary.value,
+    expectedCashBreakdown: expectedCashBreakdown.value
+  };
+
+  if (format === 'PDF') {
+    exportShiftToPDF(exportCtx);
+  } else if (format === 'EXCEL') {
+    exportShiftToExcelHtml(exportCtx);
+  } else {
+    exportShiftToCSV(exportCtx);
+  }
 };
 </script>

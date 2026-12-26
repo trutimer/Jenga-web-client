@@ -2,10 +2,9 @@ import { ref, computed, watch } from 'vue';
 import { notificationService } from '../services/notificationService';
 import type { NotificationInboxItem } from '../models/types';
 import { showToast } from '../services/toastService';
-import { websocketService, type RealtimeNotificationEvent } from '../services/websocketService';
+import { websocketService, type RealtimeEnvelope, type RealtimeNotificationEvent } from '../services/websocketService';
 import { isElectron } from '../services/offlineSalesService';
 import { desktopNotificationService } from '../services/desktopNotificationService';
-import { parseJwtPayload } from '../services/authSession';
 
 // Global shared state for real-time notification synchronization across views
 const unreadCount = ref<number>(0);
@@ -18,8 +17,38 @@ const totalPages = ref<number>(0);
 const totalElements = ref<number>(0);
 
 let pollTimer: any = null;
+let pollIntervalMs = 60000;
+let isSyncActive = false;
 let hasInitializedNotifiedCache = false;
 const notifiedRecipientIds = new Set<string>();
+
+function getActiveScope(): { storeId?: string; branchId?: string } {
+  if (typeof localStorage === 'undefined') return {};
+  const rawStoreId = localStorage.getItem('storeId');
+  const rawBranchId = localStorage.getItem('branchId');
+  const storeId = rawStoreId && rawStoreId !== 'null' && rawStoreId !== 'undefined' && rawStoreId.trim() !== ''
+    ? rawStoreId.trim()
+    : undefined;
+  const branchId = rawBranchId && rawBranchId !== 'null' && rawBranchId !== 'undefined' && rawBranchId.trim() !== ''
+    ? rawBranchId.trim()
+    : undefined;
+  return { storeId, branchId };
+}
+
+function matchesActiveBranchScope(
+  itemBranchId?: string | null,
+  itemStoreId?: string | null,
+  scope = getActiveScope()
+): boolean {
+  if (scope.storeId && itemStoreId && itemStoreId !== scope.storeId) {
+    return false;
+  }
+  if (scope.branchId) {
+    // Strictly show only notifications belonging to the currently active branch
+    return Boolean(itemBranchId && itemBranchId === scope.branchId);
+  }
+  return true;
+}
 
 // Keep external OS and browser badges in sync whenever unread count changes
 watch(unreadCount, (count) => {
@@ -35,13 +64,31 @@ export function useNotificationViewModel() {
 
   const hasUnread = computed<boolean>(() => unreadCount.value > 0);
 
+  const resetNotificationState = () => {
+    unreadCount.value = 0;
+    notifications.value = [];
+    currentPage.value = 0;
+    totalPages.value = 0;
+    totalElements.value = 0;
+    hasInitializedNotifiedCache = false;
+    notifiedRecipientIds.clear();
+  };
+
   const fetchUnreadCount = async () => {
     const token = localStorage.getItem('accessToken');
     if (!token) return;
 
+    const scopeAtStart = getActiveScope();
     try {
       const prevCount = unreadCount.value;
-      const res = await notificationService.getUnreadCount();
+      const res = await notificationService.getUnreadCount(scopeAtStart);
+
+      // Discard stale response if user switched branch/store while request was in flight
+      const scopeNow = getActiveScope();
+      if (scopeAtStart.branchId !== scopeNow.branchId || scopeAtStart.storeId !== scopeNow.storeId) {
+        return;
+      }
+
       if (res && typeof res.unreadCount === 'number') {
         const newCount = res.unreadCount;
         unreadCount.value = newCount;
@@ -50,9 +97,14 @@ export function useNotificationViewModel() {
         if (isElectron()) {
           if (!hasInitializedNotifiedCache) {
             hasInitializedNotifiedCache = true;
-            // Prime cache with already-existing unread IDs so we don't spam on startup
+            // Prime cache with already-existing unread IDs for the current branch so we don't spam on startup/switch
             try {
-              const initialInbox = await notificationService.getInbox({ unreadOnly: true, page: 0, size: 20 });
+              const initialInbox = await notificationService.getInbox({
+                ...scopeAtStart,
+                unreadOnly: true,
+                page: 0,
+                size: 20
+              });
               if (initialInbox && initialInbox.content) {
                 initialInbox.content.forEach((n) => notifiedRecipientIds.add(n.recipientId));
               }
@@ -60,11 +112,23 @@ export function useNotificationViewModel() {
               // Ignore initial priming error
             }
           } else if (newCount > prevCount) {
-            // New unread notification detected in Electron!
+            // New unread notification detected in Electron for the active branch!
             try {
-              const latestInbox = await notificationService.getInbox({ unreadOnly: true, page: 0, size: 5 });
+              const latestInbox = await notificationService.getInbox({
+                ...scopeAtStart,
+                unreadOnly: true,
+                page: 0,
+                size: 5
+              });
+              const scopeAfter = getActiveScope();
+              if (scopeAtStart.branchId !== scopeAfter.branchId || scopeAtStart.storeId !== scopeAfter.storeId) {
+                return;
+              }
               if (latestInbox && latestInbox.content) {
                 for (const item of latestInbox.content) {
+                  if (!matchesActiveBranchScope(item.branchId, item.storeId, scopeAfter)) {
+                    continue;
+                  }
                   if (!notifiedRecipientIds.has(item.recipientId)) {
                     notifiedRecipientIds.add(item.recipientId);
                     desktopNotificationService.showNotification({
@@ -112,17 +176,27 @@ export function useNotificationViewModel() {
       currentPage.value = 0;
     }
 
+    const scopeAtStart = getActiveScope();
     isLoading.value = true;
     try {
       const pageRes = await notificationService.getInbox({
+        ...scopeAtStart,
         unreadOnly: unreadOnlyFilter.value,
         page: currentPage.value,
         size: 20
       });
 
+      // Discard stale response if branch/store changed mid-flight
+      const scopeNow = getActiveScope();
+      if (scopeAtStart.branchId !== scopeNow.branchId || scopeAtStart.storeId !== scopeNow.storeId) {
+        return;
+      }
+
       if (pageRes) {
         const rawContent = pageRes.content || [];
-        const normalized = rawContent.map(normalizeNotification);
+        const normalized = rawContent
+          .map(normalizeNotification)
+          .filter((item) => matchesActiveBranchScope(item.branchId, item.storeId, scopeNow));
         if (reset || currentPage.value === 0) {
           notifications.value = normalized;
         } else {
@@ -164,9 +238,10 @@ export function useNotificationViewModel() {
       return;
     }
 
+    const scope = getActiveScope();
     isActionLoading.value = true;
     try {
-      const res = await notificationService.markAllAsRead();
+      const res = await notificationService.markAllAsRead(scope);
       notifications.value.forEach((n) => {
         n.isRead = true;
         n.read = true;
@@ -205,13 +280,21 @@ export function useNotificationViewModel() {
     if (isElectron()) return; // Notifications via WebSocket do not apply to Electron desktop
     if (wsUnsubscribe) return;
     const userId = localStorage.getItem('userId');
-    const storeId = localStorage.getItem('storeId');
+    const { storeId } = getActiveScope();
     if (!userId && !storeId) return;
 
     // Ensure WebSocket client is connected
     websocketService.connect();
 
-    const handleIncoming = (event: RealtimeNotificationEvent) => {
+    const handleIncoming = (event: RealtimeNotificationEvent, envelope?: RealtimeEnvelope<RealtimeNotificationEvent>) => {
+      const eventBranchId = event.branchId ?? envelope?.branchId ?? null;
+      const eventStoreId = event.storeId ?? envelope?.storeId ?? null;
+
+      // Enforce strict branch isolation: ignore notifications meant for any other branch or store
+      if (!matchesActiveBranchScope(eventBranchId, eventStoreId)) {
+        return;
+      }
+
       // Deduplicate by recipientId or notificationId
       const exists = notifications.value.some(
         (n) => (event.recipientId && n.recipientId === event.recipientId) ||
@@ -223,6 +306,9 @@ export function useNotificationViewModel() {
       const newNotif: NotificationInboxItem = {
         recipientId: event.recipientId,
         notificationId: event.notificationId,
+        storeId: eventStoreId || undefined,
+        branchId: eventBranchId || undefined,
+        branchName: event.branchName || undefined,
         title: event.title,
         message: event.message,
         type: (event.type as any) || 'GENERAL',
@@ -254,17 +340,11 @@ export function useNotificationViewModel() {
       }
     };
 
-    const roleFromToken = String(parseJwtPayload(localStorage.getItem('accessToken'))?.role || '').toUpperCase();
-    const isCashier = roleFromToken === 'CASHIER';
-
+    // Subscribe strictly to the logged-in user's personal notification queue (never store-wide broadcast which leaks across branches)
     const unsubUser = userId ? websocketService.onUserNotifications(userId, handleIncoming) : () => {};
-    const unsubStore = (!isCashier && storeId && storeId !== 'null' && storeId !== 'undefined')
-      ? websocketService.onStoreNotifications(storeId, handleIncoming)
-      : () => {};
 
     wsUnsubscribe = () => {
       unsubUser();
-      unsubStore();
     };
 
     // Reconcile unread count once when recovering from a connection interruption
@@ -287,8 +367,10 @@ export function useNotificationViewModel() {
    * - In Electron desktop: runs a relaxed fallback polling interval since WebSockets are disabled.
    */
   const startPolling = (intervalMs = 60000) => {
+    pollIntervalMs = intervalMs;
     // 1. Clean up any existing state first
     stopPolling();
+    isSyncActive = true;
 
     // 2. Baseline fetch: load current unread count once on initialization
     fetchUnreadCount();
@@ -305,6 +387,7 @@ export function useNotificationViewModel() {
   };
 
   const stopPolling = () => {
+    isSyncActive = false;
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -318,6 +401,27 @@ export function useNotificationViewModel() {
       wsReconnectStopWatch = null;
     }
   };
+
+  const refreshForBranchChange = () => {
+    resetNotificationState();
+    if (isSyncActive) {
+      startPolling(pollIntervalMs);
+    } else if (localStorage.getItem('accessToken')) {
+      fetchUnreadCount();
+    }
+  };
+
+  // Register global context listeners once
+  if (typeof window !== 'undefined' && !(window as any).__jengaNotifScopeListenerBound) {
+    (window as any).__jengaNotifScopeListenerBound = true;
+    window.addEventListener('branch-context-changed', () => {
+      refreshForBranchChange();
+    });
+    window.addEventListener('auth-context-cleared', () => {
+      stopPolling();
+      resetNotificationState();
+    });
+  }
 
   const formatRelativeTime = (dateStr?: string | null): string => {
     if (!dateStr) return '';
@@ -365,6 +469,8 @@ export function useNotificationViewModel() {
     archiveNotification,
     startPolling,
     stopPolling,
+    resetNotificationState,
+    refreshForBranchChange,
     formatRelativeTime
   };
 }
